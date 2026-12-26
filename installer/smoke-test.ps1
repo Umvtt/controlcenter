@@ -3,6 +3,9 @@ $ErrorActionPreference = 'Stop'
 $app = "$env:ProgramFiles\Hilt\Hilt.exe"
 $out = New-Item dist\smoke -ItemType Directory -Force
 
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace Hilt -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out System.Drawing.Rectangle edges);' -ReferencedAssemblies System.Drawing.Primitives
+
 function Assert($condition, $message) { if (-not $condition) { throw "FAILED: $message" } else { "ok: $message" } }
 function Run($file, $arguments) { $p = Start-Process $file $arguments -PassThru; if (-not $p.WaitForExit(60000)) { throw "$file $arguments did not finish" }; $p.ExitCode }
 
@@ -19,7 +22,12 @@ foreach ($mode in 'real', 'demo') {
     Start-Sleep 12
     $first.Refresh()
     Assert (-not $first.HasExited -and $first.Responding -and $first.MainWindowHandle -ne 0) "$mode`: the window is open and responding"
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    # Windows fills in left, top, right and bottom. The invisible border may reach a few pixels past the edge.
+    $edges = New-Object System.Drawing.Rectangle
+    [void][Hilt.Native]::GetWindowRect($first.MainWindowHandle, [ref]$edges)
+    $usable = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    "window: $($edges.X),$($edges.Y) to $($edges.Width),$($edges.Height); usable screen: $usable"
+    Assert ($edges.Width -gt 0 -and $edges.X -ge $usable.Left - 8 -and $edges.Y -ge $usable.Top -and $edges.Width -le $usable.Right + 8 -and $edges.Height -le $usable.Bottom + 8) "$mode`: all of the window is on the screen"
     $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
     [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)

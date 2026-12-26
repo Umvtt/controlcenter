@@ -83,9 +83,14 @@ public sealed class InterfaceTests : IDisposable
 
     private static void FillHistory(MainViewModel main)
     {
+        // Both lines end at the numbers shown beside them.
+        static int Shown(string text) => int.Parse(text.TrimEnd('°'));
+        static double Cpu(int i) => 12 * Math.Sin(i / 9.0) + 3 * Math.Sin(i * 1.7);
+        static double Gpu(int i) => 8 * Math.Sin(i / 14.0 + 1);
+        double cpu = Shown(main.Overview.CpuTemperature) - Cpu(89), gpu = Shown(main.Overview.GpuTemperature) - Gpu(89);
         main.Overview.History.Clear();
         for (var i = 0; i < 90; i++)
-            main.Overview.History.Add(i is > 30 and < 34 ? null : (int)(62 + 12 * Math.Sin(i / 9.0) + 3 * Math.Sin(i * 1.7)), (int)(55 + 8 * Math.Sin(i / 14.0 + 1)));
+            main.Overview.History.Add((int)Math.Round(cpu + Cpu(i)), (int)Math.Round(gpu + Gpu(i)));
     }
 
     [Theory]
@@ -106,6 +111,20 @@ public sealed class InterfaceTests : IDisposable
     {
         Mode = PowerMode.Gaming, Automation = true, OnBattery = new() { Mode = PowerMode.Office, RefreshRate = 60, LightsOff = true },
         Lighting = new() { OneColor = false, Left = new(255, 60, 20), Middle = new(180, 0, 255), Right = new(0, 150, 255) },
+    });
+
+    [Theory]
+    [InlineData(1920, 1032, 1080, 820)] // 1080p at 100% keeps the preferred size.
+    [InlineData(1536, 816, 1080, 768)] // 125%
+    [InlineData(1280, 672, 1080, 624)] // 150%
+    [InlineData(1097, 569, 1073, 521)] // 175%
+    [InlineData(1024, 720, 1000, 672)]
+    public Task The_window_fits_beside_the_taskbar(double usableWidth, double usableHeight, double width, double height) => Run(async (window, _, _) =>
+    {
+        window.FitTo(new Size(usableWidth, usableHeight));
+        await Settle(50);
+        Assert.Equal(new Size(width, height), window.ClientSize);
+        Assert.True(Find<RadioButton>(window, "Settings").IsEffectivelyVisible);
     });
 
     [Fact]
