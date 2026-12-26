@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Hilt.App.ViewModels" xmlns:c="using:Hilt.App.Controls" xmlns:core="using:Hilt.Core.Firmware" xmlns:ctl="using:Hilt.Core.Control" x:Class="Hilt.App.Views.MainWindow" x:DataType="vm:MainViewModel"
+        Title="Hilt" Icon="/Assets/hilt.ico" Width="1080" Height="820" MinWidth="940" MinHeight="600" WindowStartupLocation="CenterScreen">
+  <Grid ColumnDefinitions="212,*">
+    <Border Background="{DynamicResource Rail}">
+      <DockPanel Margin="14,22,14,18">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="11" Margin="8,0,0,24">
+          <Image Source="/Assets/hilt.png" Width="34" Height="34" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="Hilt" FontSize="18" FontWeight="SemiBold" LineHeight="20"/>
+            <TextBlock Text="for Excalibur G911" Classes="soft" FontSize="12"/>
+          </StackPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="9" Margin="12,0,0,0">
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource InkSoft}" IsVisible="{Binding !IsConnected}"/>
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource Good}" IsVisible="{Binding IsConnected}"/>
+          <TextBlock Text="{Binding ConnectionText}" Classes="soft" FontSize="12"/>
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding Pages.Items}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <RadioButton Classes="option nav" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Label}">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <PathIcon Data="{Binding Detail}"/>
+                  <TextBlock Text="{Binding Label}" FontWeight="Medium" VerticalAlignment="Center"/>
+                </StackPanel>
+              </RadioButton>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </DockPanel>
+    </Border>
+    <DockPanel Grid.Column="1">
+      <Border DockPanel.Dock="Bottom" Classes="notice" Margin="32,0,32,20" IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Data="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" Width="17" Height="17" Foreground="{DynamicResource Warning}" Margin="0,0,12,0"/>
+          <TextBlock Grid.Column="1" Text="{Binding Problem}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <Button Grid.Column="2" Classes="link" Content="Dismiss" Command="{Binding DismissProblem}"/>
+        </Grid>
+      </Border>
+      <Border DockPanel.Dock="Top" Classes="notice" Margin="32,24,32,0" IsVisible="{Binding ShowLockNotice}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="{Binding LockNotice}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Classes="link" Content="Open System check" Command="{Binding OpenSystemCheck}"/>
+        </Grid>
+      </Border>
+      <ScrollViewer>
+        <ContentControl Content="{Binding Content}" Margin="32,26,32,28" MaxWidth="980"/>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+</Window>

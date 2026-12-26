@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Hilt.App.ViewModels" xmlns:c="using:Hilt.App.Controls" xmlns:core="using:Hilt.Core.Firmware" xmlns:ctl="using:Hilt.Core.Control" x:Class="Hilt.App.Views.SettingsPage" x:DataType="vm:SettingsViewModel">
+  <StackPanel Spacing="18">
+    <TextBlock Classes="title" Text="Settings"/>
+    <Border Classes="card">
+      <StackPanel Spacing="16">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
+          <StackPanel Spacing="1" VerticalAlignment="Center"><TextBlock Text="Start with Windows" FontWeight="Medium"/><TextBlock Classes="soft" FontSize="13" Text="{Binding StartDetail}"/></StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding StartWithWindows}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Start with Windows" IsEnabled="{Binding CanStartWithWindows}"/>
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
+          <StackPanel Spacing="1" VerticalAlignment="Center"><TextBlock Text="Keep running when the window is closed" FontWeight="Medium"/><TextBlock Classes="soft" FontSize="13" Text="Hilt stays in the tray, so automation and restoring after sleep keep working."/></StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding KeepInTray}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Keep running when the window is closed" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
+          <StackPanel Spacing="1" VerticalAlignment="Center"><TextBlock Text="Restore my choices on start" FontWeight="Medium"/><TextBlock Classes="soft" FontSize="13" Text="Sets the last power mode and keyboard lights again when Hilt opens."/></StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding ReapplyOnStart}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Restore my choices on start" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
+          <StackPanel Spacing="1" VerticalAlignment="Center"><TextBlock Text="Also set the Windows power mode" FontWeight="Medium"/><TextBlock Classes="soft" FontSize="13" Text="Office uses best efficiency, Gaming balanced and High Performance best performance."/></StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding MatchWindowsPowerMode}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Also set the Windows power mode" />
+        </Grid>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="heading" Text="Appearance"/>
+        <ItemsControl ItemsSource="{Binding Themes.Items}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Classes="option segment" IsChecked="{Binding IsSelected}" Content="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="heading" Text="{Binding Version}"/>
+          <TextBlock Classes="soft" Text="Never connects to the internet. An independent app, not made or endorsed by Casper."/>
+        </StackPanel>
+        <Button Grid.Column="1" Classes="plain" Content="Open log folder" Command="{Binding OpenLog}" VerticalAlignment="Center"/>
+      </Grid>
+    </Border>
+  </StackPanel>
+</UserControl>

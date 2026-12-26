@@ -1,0 +1,20 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hilt.App.ViewModels" xmlns:v="using:Hilt.App.Views"
+             x:Class="Hilt.App.App" Name="Hilt">
+  <Application.DataTemplates>
+    <DataTemplate DataType="vm:OverviewViewModel"><v:OverviewPage/></DataTemplate>
+    <DataTemplate DataType="vm:KeyboardViewModel"><v:KeyboardPage/></DataTemplate>
+    <DataTemplate DataType="vm:AutomationViewModel"><v:AutomationPage/></DataTemplate>
+    <DataTemplate DataType="vm:SystemCheckViewModel"><v:SystemCheckPage/></DataTemplate>
+    <DataTemplate DataType="vm:SettingsViewModel"><v:SettingsPage/></DataTemplate>
+  </Application.DataTemplates>
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#B9822A" RegionColor="#141A20"/>
+        <ColorPaletteResources x:Key="Light" Accent="#8F5E08" RegionColor="#EDF0F3"/>
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="/Theme.axaml"/>
+  </Application.Styles>
+</Application>

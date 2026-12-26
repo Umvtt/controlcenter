@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Hilt.App.ViewModels" xmlns:c="using:Hilt.App.Controls" xmlns:core="using:Hilt.Core.Firmware" xmlns:ctl="using:Hilt.Core.Control" x:Class="Hilt.App.Views.OverviewPage" x:DataType="vm:OverviewViewModel">
+  <StackPanel Spacing="16">
+    <StackPanel Spacing="12">
+      <TextBlock Classes="title" Text="Power mode"/>
+      <ItemsControl ItemsSource="{Binding Modes.Items}" IsEnabled="{Binding CanSetPower}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" ColumnSpacing="12"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <RadioButton Classes="option tile" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Label}">
+              <StackPanel Spacing="3">
+                <TextBlock Text="{Binding Label}" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Detail}" Classes="soft" FontSize="13"/>
+              </StackPanel>
+            </RadioButton>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="soft" IsVisible="{Binding ShowModeHint}" Text="Pick a mode to start. Until you do, the laptop stays in the one it is in now."/>
+    </StackPanel>
+
+    <Border Classes="card">
+      <Grid ColumnDefinitions="210,*" ColumnSpacing="24">
+        <StackPanel Spacing="20" VerticalAlignment="Center">
+          <StackPanel Spacing="1">
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <Border Width="14" Height="3" CornerRadius="1.5" Background="{DynamicResource CpuSeries}" VerticalAlignment="Center"/>
+              <TextBlock Classes="heading" Text="Processor"/>
+            </StackPanel>
+            <TextBlock Classes="figure big" Text="{Binding CpuTemperature}"/>
+            <TextBlock Text="{Binding CpuFan}"/>
+            <TextBlock Classes="soft" Text="{Binding CpuLoad}"/>
+          </StackPanel>
+          <StackPanel Spacing="1">
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <Border Width="14" Height="3" CornerRadius="1.5" Background="{DynamicResource GpuSeries}" VerticalAlignment="Center"/>
+              <TextBlock Classes="heading" Text="Graphics"/>
+            </StackPanel>
+            <TextBlock Classes="figure big" Text="{Binding GpuTemperature}"/>
+            <TextBlock Text="{Binding GpuFan}"/>
+            <TextBlock Classes="soft" Text="{Binding GpuLoad}"/>
+          </StackPanel>
+        </StackPanel>
+        <c:HistoryChart Grid.Column="1" MinHeight="300" History="{Binding History}" AutomationProperties.Name="Temperatures over the last three minutes"
+                        CpuBrush="{DynamicResource CpuSeries}" GpuBrush="{DynamicResource GpuSeries}" LineBrush="{DynamicResource Line}"
+                        LabelBrush="{DynamicResource InkSoft}" InkBrush="{DynamicResource Ink}" SurfaceBrush="{DynamicResource Surface}"/>
+      </Grid>
+    </Border>
+
+    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="heading" Text="Screen"/>
+          <ItemsControl ItemsSource="{Binding RefreshRates.Items}" IsVisible="{Binding HasDisplay}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Classes="option segment" IsChecked="{Binding IsSelected}" Content="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <TextBlock Classes="soft" FontSize="13" Text="{Binding DisplayDetail}"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="card">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="heading" Text="Battery"/>
+          <TextBlock Classes="figure" Text="{Binding BatteryPercent}"/>
+          <TextBlock Classes="soft" FontSize="13" Text="{Binding BatteryDetail}"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" Classes="card">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="heading" Text="Memory"/>
+          <TextBlock Classes="figure" Text="{Binding Memory}"/>
+          <TextBlock Classes="soft" FontSize="13" Text="{Binding MemoryDetail}"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </StackPanel>
+</UserControl>

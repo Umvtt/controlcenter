@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Hilt.App.ViewModels" xmlns:c="using:Hilt.App.Controls" xmlns:core="using:Hilt.Core.Firmware" xmlns:ctl="using:Hilt.Core.Control" x:Class="Hilt.App.Views.KeyboardPage" x:DataType="vm:KeyboardViewModel">
+  <StackPanel Spacing="18">
+    <TextBlock Classes="title" Text="Keyboard lighting"/>
+    <c:KeyboardPreview Lighting="{Binding Preview}" Paused="{Binding LightsPaused}" ShowZones="{Binding HasZones}" Zone="{Binding Zone}" MarkBrush="{DynamicResource Brass}"
+                       AutomationProperties.Name="Preview of the keyboard lighting"/>
+    <TextBlock Classes="soft" IsVisible="{Binding ShowHint}" Text="Pick a brightness, effect or color to start. Until you do, the lights stay as they are now."/>
+    <TextBlock Classes="soft" IsVisible="{Binding LightsPaused}" Text="The lights are off while on battery, because of your automation. Changing anything here turns them back on."/>
+    <Border Classes="card" IsEnabled="{Binding CanSetLighting}">
+      <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="16">
+        <TextBlock Text="Brightness" VerticalAlignment="Center"/>
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding Levels.Items}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Classes="option segment" IsChecked="{Binding IsSelected}" Content="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <TextBlock Grid.Row="1" Text="Effect" VerticalAlignment="Center"/>
+        <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Effects.Items}" IsEnabled="{Binding IsOn}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Classes="option segment" IsChecked="{Binding IsSelected}" Content="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <TextBlock Grid.Row="2" Text="Coloring" VerticalAlignment="Center"/>
+        <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Coloring.Items}" IsEnabled="{Binding UsesColor}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Classes="option segment" IsChecked="{Binding IsSelected}" Content="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+      </Grid>
+    </Border>
+    <Border Classes="card" IsEnabled="{Binding CanSetLighting}" IsVisible="{Binding UsesColor}">
+      <StackPanel Spacing="16">
+        <TextBlock Classes="heading" Text="Color"/>
+        <Grid ColumnDefinitions="110,*" IsVisible="{Binding HasZones}">
+          <TextBlock Text="Zone" VerticalAlignment="Center"/>
+          <ItemsControl Grid.Column="1" ItemsSource="{Binding Zones.Items}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Classes="option segment" IsChecked="{Binding IsSelected}" Content="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Swatches}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="10" LineSpacing="10"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate><Button Classes="swatch" Background="{Binding Color}" Command="{Binding Pick}" AutomationProperties.Name="{Binding Color}" ToolTip.Tip="{Binding Color}"/></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Grid ColumnDefinitions="110,*,150" RowDefinitions="Auto,Auto" ColumnSpacing="0" RowSpacing="4">
+          <TextBlock Text="Hue" VerticalAlignment="Center"/>
+          <Border Grid.Column="1" Height="10" CornerRadius="5" VerticalAlignment="Center"><Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%"><GradientStop Offset="0.0000" Color="#FF0000"/><GradientStop Offset="0.1667" Color="#FFFF00"/><GradientStop Offset="0.3333" Color="#00FF00"/><GradientStop Offset="0.5000" Color="#00FFFF"/><GradientStop Offset="0.6667" Color="#0000FF"/><GradientStop Offset="0.8333" Color="#FF00FF"/><GradientStop Offset="1.0000" Color="#FF0000"/></LinearGradientBrush></Border.Background></Border>
+          <Slider Classes="scale" Grid.Column="1" Minimum="0" Maximum="359" SmallChange="2" LargeChange="15" Value="{Binding Hue}" AutomationProperties.Name="Hue"/>
+          <TextBlock Grid.Row="1" Text="Saturation" VerticalAlignment="Center"/>
+          <Border Grid.Row="1" Grid.Column="1" Height="10" CornerRadius="5" VerticalAlignment="Center" Background="{Binding SaturationScale}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
+          <Slider Classes="scale" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="1" SmallChange="0.02" LargeChange="0.1" Value="{Binding Saturation}" AutomationProperties.Name="Saturation"/>
+          <StackPanel Grid.Column="2" Grid.RowSpan="2" Margin="24,0,0,0" VerticalAlignment="Center" Spacing="4">
+            <TextBox Text="{Binding Hex}" MaxLength="7" AutomationProperties.Name="Color code"/>
+            <TextBlock FontSize="12" Foreground="{DynamicResource Bad}" IsVisible="{Binding HexIsWrong}" Text="Use a code like #FFB33D."/>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

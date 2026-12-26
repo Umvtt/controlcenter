@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Hilt.App.ViewModels" xmlns:c="using:Hilt.App.Controls" xmlns:core="using:Hilt.Core.Firmware" xmlns:ctl="using:Hilt.Core.Control" x:Class="Hilt.App.Views.AutomationPage" x:DataType="vm:AutomationViewModel">
+  <StackPanel Spacing="18">
+    <TextBlock Classes="title" Text="Automation"/>
+    <Border Classes="card">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2">
+          <TextBlock Classes="heading" Text="Switch with the charger"/>
+          <TextBlock Classes="soft" Text="Applies the settings below when you plug in or unplug the laptop. You can still change anything by hand."/>
+        </StackPanel>
+        <ToggleSwitch Grid.Column="1" IsChecked="{Binding Enabled}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Switch with the charger"/>
+      </Grid>
+    </Border>
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsEnabled="{Binding Enabled}">
+      <Border Grid.Column="0" Classes="card">
+        <StackPanel Spacing="14" DataContext="{Binding PluggedIn}">
+          <TextBlock Classes="heading" Text="Plugged in"/>
+          <StackPanel Spacing="6"><TextBlock Text="Power mode"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" AutomationProperties.Name="Plugged in: power mode"/></StackPanel>
+          <StackPanel Spacing="6"><TextBlock Text="Screen refresh rate"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Rates}" SelectedItem="{Binding Rate}" AutomationProperties.Name="Plugged in: refresh rate"/></StackPanel>
+          
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="card">
+        <StackPanel Spacing="14" DataContext="{Binding OnBattery}">
+          <TextBlock Classes="heading" Text="On battery"/>
+          <StackPanel Spacing="6"><TextBlock Text="Power mode"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" AutomationProperties.Name="On battery: power mode"/></StackPanel>
+          <StackPanel Spacing="6"><TextBlock Text="Screen refresh rate"/><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Rates}" SelectedItem="{Binding Rate}" AutomationProperties.Name="On battery: refresh rate"/></StackPanel>
+          <CheckBox IsChecked="{Binding LightsOff}" Content="Turn the keyboard lights off"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </StackPanel>
+</UserControl>

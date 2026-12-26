@@ -1,0 +1,207 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="Sans">avares://Hilt/Assets/Fonts#IBM Plex Sans</FontFamily>
+      <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+      <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Ground" Color="#141A20"/>
+          <SolidColorBrush x:Key="Rail" Color="#10151A"/>
+          <SolidColorBrush x:Key="Surface" Color="#1D242C"/>
+          <SolidColorBrush x:Key="SurfaceHover" Color="#252E38"/>
+          <SolidColorBrush x:Key="Line" Color="#2F3A45"/>
+          <SolidColorBrush x:Key="ControlLine" Color="#5C6B7A"/>
+          <SolidColorBrush x:Key="Ink" Color="#E8EDF2"/>
+          <SolidColorBrush x:Key="InkSoft" Color="#A3B0BD"/>
+          <SolidColorBrush x:Key="Brass" Color="#E0A94A"/>
+          <SolidColorBrush x:Key="BrassWash" Color="#2A2618"/>
+          <SolidColorBrush x:Key="CpuSeries" Color="#C98A1B"/>
+          <SolidColorBrush x:Key="GpuSeries" Color="#3E8FD0"/>
+          <SolidColorBrush x:Key="Good" Color="#55B98A"/>
+          <SolidColorBrush x:Key="Warning" Color="#E8B23F"/>
+          <SolidColorBrush x:Key="Bad" Color="#EE7D74"/>
+          <SolidColorBrush x:Key="Notice" Color="#2B2A20"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Ground" Color="#EDF0F3"/>
+          <SolidColorBrush x:Key="Rail" Color="#E2E7EC"/>
+          <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="SurfaceHover" Color="#F4F6F8"/>
+          <SolidColorBrush x:Key="Line" Color="#D3DAE1"/>
+          <SolidColorBrush x:Key="ControlLine" Color="#7C8996"/>
+          <SolidColorBrush x:Key="Ink" Color="#17202A"/>
+          <SolidColorBrush x:Key="InkSoft" Color="#53616F"/>
+          <SolidColorBrush x:Key="Brass" Color="#8F5E08"/>
+          <SolidColorBrush x:Key="BrassWash" Color="#FBF3E2"/>
+          <SolidColorBrush x:Key="CpuSeries" Color="#A86F0C"/>
+          <SolidColorBrush x:Key="GpuSeries" Color="#2271B3"/>
+          <SolidColorBrush x:Key="Good" Color="#1E7A50"/>
+          <SolidColorBrush x:Key="Warning" Color="#8A5A00"/>
+          <SolidColorBrush x:Key="Bad" Color="#B3352B"/>
+          <SolidColorBrush x:Key="Notice" Color="#FBF3E2"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{StaticResource Sans}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Background" Value="{DynamicResource Ground}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+
+  <Style Selector="TextBlock.title">
+    <Setter Property="FontSize" Value="24"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="TextBlock.soft">
+    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style Selector="TextBlock.figure">
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="FontSize" Value="30"/>
+  </Style>
+  <Style Selector="TextBlock.big">
+    <Setter Property="FontSize" Value="42"/>
+    <Setter Property="Margin" Value="-2,-4,0,2"/>
+  </Style>
+
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="20,18"/>
+  </Style>
+  <Style Selector="Border.notice">
+    <Setter Property="Background" Value="{DynamicResource Notice}"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="16,10"/>
+  </Style>
+
+  <!-- Options: one template, three sizes (navigation, segment, tile). -->
+  <Style Selector="RadioButton.option">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+    <Setter Property="CornerRadius" Value="7"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border BorderBrush="{DynamicResource Ink}" BorderThickness="2" CornerRadius="9" Margin="-2"/>
+      </FocusAdornerTemplate>
+    </Setter>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.option:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+
+  <Style Selector="RadioButton.nav">
+    <Setter Property="Padding" Value="12,9"/>
+    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+  </Style>
+  <Style Selector="RadioButton.nav:pointerover"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
+  <Style Selector="RadioButton.nav:checked">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="RadioButton.nav PathIcon">
+    <Setter Property="Width" Value="17"/><Setter Property="Height" Value="17"/>
+    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+  </Style>
+  <Style Selector="RadioButton.nav:checked PathIcon"><Setter Property="Foreground" Value="{DynamicResource Brass}"/></Style>
+
+  <Style Selector="RadioButton.segment">
+    <Setter Property="Padding" Value="14,7"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="RadioButton.segment:pointerover"><Setter Property="Background" Value="{DynamicResource SurfaceHover}"/></Style>
+  <Style Selector="RadioButton.segment:checked">
+    <Setter Property="Background" Value="{DynamicResource BrassWash}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brass}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+
+  <Style Selector="RadioButton.tile">
+    <Setter Property="Padding" Value="18,15"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+  </Style>
+  <Style Selector="RadioButton.tile:pointerover"><Setter Property="Background" Value="{DynamicResource SurfaceHover}"/></Style>
+  <Style Selector="RadioButton.tile:checked">
+    <Setter Property="Background" Value="{DynamicResource BrassWash}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brass}"/>
+  </Style>
+
+  <Style Selector="Button">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Padding" Value="14,7"/>
+    <Setter Property="CornerRadius" Value="7"/>
+  </Style>
+  <Style Selector="Button.plain">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+  </Style>
+  <Style Selector="Button.plain:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHover}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+
+  <!-- The built-in template reserves room for an On/Off label that these switches do not have. -->
+  <Style Selector="ToggleSwitch"><Setter Property="Margin" Value="0,0,-12,0"/></Style>
+
+  <!-- Color sliders: the scale itself is drawn behind the slider. -->
+  <Style Selector="Slider.scale">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="Transparent"/>
+  </Style>
+  <Style Selector="Slider.scale /template/ Thumb">
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="#17202A"/>
+    <Setter Property="BorderThickness" Value="2"/>
+  </Style>
+  <Style Selector="Button.link">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brass}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Padding" Value="8,4"/>
+  </Style>
+  <Style Selector="Button.swatch">
+    <Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="CornerRadius" Value="17"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlLine}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="17"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.swatch:pointerover"><Setter Property="BorderBrush" Value="{DynamicResource Ink}"/><Setter Property="BorderThickness" Value="2"/></Style>
+</Styles>

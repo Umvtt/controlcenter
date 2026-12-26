@@ -1,0 +1,66 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  AVALONIA_TELEMETRY_OPTOUT: 1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        env:
+          HILT_SHOTS: ${{ github.workspace }}\dist\shots
+        run: |
+          dotnet build tests/Hilt.Tests -c Release
+          if ($LASTEXITCODE) { exit 1 }
+          tests\Hilt.Tests\bin\Release\net10.0\Hilt.Tests.exe -noColor
+          exit $LASTEXITCODE
+
+      - name: Test starting with Windows
+        run: |
+          # Hilt only allows this from Program Files, so the tests have to run from there.
+          Copy-Item tests\Hilt.Tests\bin\Release\net10.0 "$env:ProgramFiles\HiltTests" -Recurse
+          & "$env:ProgramFiles\HiltTests\Hilt.Tests.exe" -noColor -class Hilt.Tests.WindowsTests
+          exit $LASTEXITCODE
+
+      - name: Build the setup file
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          dotnet publish src/Hilt.App -c Release -r win-x64 -o dist/app
+          if ($LASTEXITCODE) { exit 1 }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 -DVERSION="$version" -DSOURCE="$PWD\dist\app" -DOUTPUT="$PWD\dist\Hilt-setup.exe" installer\hilt.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          (Get-FileHash dist\Hilt-setup.exe -Algorithm SHA256).Hash | Tee-Object dist\Hilt-setup.exe.sha256
+
+      - name: Install, use and remove it
+        run: ./installer/smoke-test.ps1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Hilt
+          path: |
+            dist/Hilt-setup.exe
+            dist/Hilt-setup.exe.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Test pictures
+          path: |
+            dist/shots
+            dist/smoke

@@ -1,0 +1,75 @@
+# Hilt
+
+A small control center for the Casper Excalibur G911 on Windows 10 and 11: power modes, temperatures, fan speeds, keyboard lighting, screen refresh rate, and automatic switching when you plug in or unplug.
+
+![Overview](docs/overview.png)
+
+It has no driver, no background service, no account, and no code that connects to the internet. It is an independent project, not made or endorsed by Casper.
+
+## Install
+
+1. Open the newest run under [Actions](../../actions), and download **Hilt** at the bottom of the page.
+2. Unzip it and run `Hilt-setup.exe`. Windows warns about an unknown publisher because the file is not signed.
+3. Close Casper's own Control Center first, if you have it. Both write to the same place.
+4. Open **System check** in Hilt and confirm that everything passes.
+
+Hilt asks for administrator rights because Windows only lets administrators talk to the laptop's firmware. Uninstall it from Windows Settings like any other app. Your settings stay in `%AppData%\Hilt`.
+
+## What it does
+
+| | |
+|---|---|
+| **Power mode** | Office, Gaming or High Performance, from the window or the tray. Also sets the matching Windows power mode. |
+| **Monitoring** | Processor and graphics temperature, fan speed and load, battery use and wear, memory. |
+| **Keyboard** | One color or three zones, brightness, and four effects. |
+| **Screen** | Refresh rate of the built-in screen. |
+| **Automation** | Different power mode, refresh rate and lights for charger and battery. |
+
+![Keyboard](docs/keyboard.png)
+
+## How it stays safe
+
+The laptop's BIOS offers a Windows interface (`RW_GMWMI`) that takes 32-byte commands. Some of them are dangerous: one stops the fans, and two that look like harmless reads change settings. So Hilt can only build four commands, all in [`FirmwareCommand.cs`](src/Hilt.Core/Firmware/FirmwareCommand.cs):
+
+| Command | Bytes |
+|---|---|
+| Read temperatures and fans | `00 FA 00 02` |
+| Read the interface version | `00 FA 01 02` |
+| Set the power mode | `00 FB 00 03` + mode |
+| Set the keyboard lights | `00 FB 00 01` + zone, color |
+
+- On a computer that is not an Excalibur, it sends nothing at all.
+- If anything about the laptop is not as expected, the controls stay locked until you unlock them.
+- The first start changes nothing until you choose something.
+- While the window is closed, it does not ask the hardware for readings, and the NVIDIA chip can sleep.
+
+## What it does not do
+
+- **Set fan speeds by hand.** The firmware runs the fans, with a different curve for each power mode. A wrong manual value can stop a fan, and the firmware does not step in.
+- **Switch graphics chips.** It takes effect at the next start and can leave the screen black.
+- **Show the current power mode at first.** Asking for it resets it on this firmware, so Hilt only shows the mode it set itself.
+
+## Build it yourself
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), and [NSIS](https://nsis.sourceforge.io) for the setup file.
+
+```bash
+dotnet run --project tests/Hilt.Tests
+dotnet publish src/Hilt.App -c Release -r win-x64 -o dist/app
+makensis -DVERSION=1.0.0 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
+```
+
+`dotnet run --project src/Hilt.App -- --demo` opens the app with a simulated laptop. It also works on Linux.
+
+| Folder | Content |
+|---|---|
+| `src/Hilt.Core` | Commands, checks, automation and settings. No Windows code. |
+| `src/Hilt.Windows` | WMI, display, battery, NVIDIA readings and Task Scheduler. |
+| `src/Hilt.App` | The interface, made with [Avalonia](https://avaloniaui.net). |
+| `tests` | Tests for all of it, including clicks in the real window. |
+
+## Sources
+
+The code is written from scratch. The meaning of the bytes comes from public work on the same firmware: the [casper-wmi Linux driver proposal](https://lore.kernel.org/platform-driver-x86/), [thekayrasari/excalibur](https://github.com/thekayrasari/excalibur), [Skavces/linuxcalibur-control-center](https://github.com/Skavces/linuxcalibur-control-center), [czyj1145/Q-Control](https://github.com/czyj1145/Q-Control), [muhammedalbayrak1/excalibur-kontrol](https://github.com/muhammedalbayrak1/excalibur-kontrol), [soldsawn/ExcaliburReimagined](https://github.com/soldsawn/ExcaliburReimagined), [ardatz/xeliburcenter](https://github.com/ardatz/xeliburcenter) and [berkevnl/e-helper](https://github.com/berkevnl/e-helper).
+
+The font is [IBM Plex Sans](https://github.com/IBM/plex), under the [Open Font License](src/Hilt.App/Assets/Fonts/OFL.txt).

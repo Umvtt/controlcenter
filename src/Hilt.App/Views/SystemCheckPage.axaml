@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Hilt.App.ViewModels" xmlns:c="using:Hilt.App.Controls" xmlns:core="using:Hilt.Core.Firmware" xmlns:ctl="using:Hilt.Core.Control" x:Class="Hilt.App.Views.SystemCheckPage" x:DataType="vm:SystemCheckViewModel">
+  <StackPanel Spacing="18">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="title" Text="System check"/>
+      <TextBlock Classes="soft" Text="{Binding Summary}"/>
+    </StackPanel>
+    <Border Classes="card" Padding="20,6">
+      <ItemsControl ItemsSource="{Binding Checks}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Grid ColumnDefinitions="30,190,*" Margin="0,11">
+              <Panel VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,1,0,0" ToolTip.Tip="{Binding Outcome}" AutomationProperties.Name="{Binding Outcome}">
+                <PathIcon Width="16" Height="16" IsVisible="{Binding IsPass}" Foreground="{DynamicResource Good}" Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                <PathIcon Width="16" Height="16" IsVisible="{Binding IsWarning}" Foreground="{DynamicResource Warning}" Data="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/>
+                <PathIcon Width="16" Height="16" IsVisible="{Binding IsFail}" Foreground="{DynamicResource Bad}" Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+              </Panel>
+              <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold"/>
+              <TextBlock Grid.Column="2" Classes="soft" Text="{Binding Detail}"/>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+    <StackPanel Orientation="Horizontal" Spacing="10">
+      <Button Classes="plain" Content="Run again" Command="{Binding RunAgain}" IsEnabled="{Binding IsIdle}"/>
+      <Button Classes="plain" Content="{Binding CopyLabel}" Click="CopyReport"/>
+      <Button Classes="plain" Content="Lock controls again" Command="{Binding LockAgain}" IsVisible="{Binding CanLockAgain}"/>
+    </StackPanel>
+    <Border Classes="notice" Padding="20,16" IsVisible="{Binding NeedsUnlock}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="heading" Text="Unlock the remaining controls?"/>
+        <TextBlock TextWrapping="Wrap" Text="Something above does not match a confirmed G911. The commands are the same ones Casper's own app uses, so the likely worst case is a mode or light that does the wrong thing until you restart. Copy the report first, so there is a record if something looks off."/>
+        <Button Classes="plain" Content="Unlock controls" Command="{Binding Unlock}"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="heading" Text="What Hilt can send to your laptop"/>
+        <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+          <TextBlock Text="Read temperatures and fans"/><TextBlock Grid.Column="1" Classes="soft" Text="Every two seconds while this window is open."/>
+          <TextBlock Grid.Row="1" Text="Read the interface version"/><TextBlock Grid.Row="1" Grid.Column="1" Classes="soft" Text="Once, during this check."/>
+          <TextBlock Grid.Row="2" Text="Set the power mode"/><TextBlock Grid.Row="2" Grid.Column="1" Classes="soft" Text="When you pick one, or after starting up, waking or changing the charger."/>
+          <TextBlock Grid.Row="3" Text="Set the keyboard lights"/><TextBlock Grid.Row="3" Grid.Column="1" Classes="soft" Text="At the same moments."/>
+        </Grid>
+        <TextBlock Classes="soft" Text="Nothing else is possible: these four commands are the only ones built into the app. It cannot stop the fans, change the BIOS or switch graphics chips."/>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
