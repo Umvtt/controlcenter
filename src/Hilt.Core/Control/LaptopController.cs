@@ -22,6 +22,7 @@ public sealed class LaptopController : IDisposable
     private TimeSpan _retryDelay = TimeSpan.FromSeconds(5);
     private int _lightWrites;
     private bool _levelIsReported;
+    private LightingSettings? _changedByKeys;
 
     public MachineIdentity Machine { get; }
     public Support Support { get; private set; } = Support.Unknown;
@@ -116,7 +117,8 @@ public sealed class LaptopController : IDisposable
 
     /// <summary>
     /// The laptop's own Fn keys change the brightness behind the app's back. Follow them, but only once the firmware
-    /// has proven that it reports the brightness, by repeating a level the app set itself.
+    /// has proven that it reports the brightness, by repeating a level the app set itself. The change is only noted
+    /// here: the laptop may also reset its lights while asleep, and only the next tick knows whether it slept.
     /// </summary>
     private void FollowKeyboardKeys(StatusReading status)
     {
@@ -127,8 +129,7 @@ public sealed class LaptopController : IDisposable
         }
         else if (_levelIsReported)
         {
-            _log($"Keyboard brightness changed with the keyboard: {reported}");
-            Save(s => s with { Lighting = lighting with { Level = reported } });
+            Volatile.Write(ref _changedByKeys, lighting with { Level = reported });
         }
     }
 
@@ -141,6 +142,7 @@ public sealed class LaptopController : IDisposable
     public async Task SetLightingAsync(LightingSettings lighting)
     {
         // Saved first: while a color is being dragged, the newest choice is what must survive.
+        Volatile.Write(ref _changedByKeys, null);
         Save(s => s with { Lighting = lighting });
         LightsPaused = false;
         await RunAsync(() => ApplyLightingAsync(lighting)).ConfigureAwait(false);
@@ -177,6 +179,12 @@ public sealed class LaptopController : IDisposable
         var wasOnBattery = _watcher.OnBattery;
         var change = _watcher.Tick(_system.IsOnBattery(), now);
         if (_isExcalibur && !Support.Monitoring && now >= _nextRetry) await RetryAsync(now).ConfigureAwait(false);
+        var changedByKeys = Interlocked.Exchange(ref _changedByKeys, null);
+        if (changedByKeys is not null && change != PowerEvent.Resumed && !LightsPaused)
+        {
+            _log($"Keyboard brightness changed with the keyboard: {changedByKeys.Level}");
+            Save(s => s with { Lighting = changedByKeys });
+        }
         if (change == PowerEvent.None) return;
         _log($"Power: {change}");
         if (change == PowerEvent.Resumed)
@@ -186,6 +194,7 @@ public sealed class LaptopController : IDisposable
             // Keep the mode in use before sleep, unless the charger changed meanwhile and a rule says otherwise.
             var ruleMode = _watcher.OnBattery != wasOnBattery ? CurrentRule()?.Mode : null;
             await RestoreAsync(includeSaved: true, ruleMode ?? AppliedMode).ConfigureAwait(false);
+            Volatile.Write(ref _changedByKeys, null);
         }
         else
         {
@@ -262,6 +271,7 @@ public sealed class LaptopController : IDisposable
     {
         if (!CanSetLighting) throw new InvalidOperationException("Keyboard lighting is locked on this machine. See System check.");
         Interlocked.Increment(ref _lightWrites);
+        Volatile.Write(ref _changedByKeys, null);
         await _firmware.SendAsync(lighting.ToCommands()).ConfigureAwait(false);
         Interlocked.Increment(ref _lightWrites);
     }

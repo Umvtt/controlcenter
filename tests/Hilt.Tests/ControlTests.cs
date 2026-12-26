@@ -298,8 +298,27 @@ public sealed class ControllerTests : IDisposable
         await laptop.ReadStatusAsync();
         _system.Firmware.AlterReply = r => { r[20] = 1; return r; };
         await laptop.ReadStatusAsync();
+        await Tick(laptop);
         Assert.Equal(LightLevel.Low, laptop.Settings.Lighting!.Level);
         Assert.Single(Writes()); // Only noted, nothing written back.
+    }
+
+    [Fact]
+    public async Task Lights_that_were_reset_during_sleep_are_not_mistaken_for_a_choice()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await Tick(laptop);
+        await laptop.SetLightingAsync(new() { Level = LightLevel.High });
+        await laptop.ReadStatusAsync();
+        // The window is opened right after waking up, before the app has noticed that the laptop slept.
+        _system.Firmware.AlterReply = r => { r[20] = 0; return r; };
+        await laptop.ReadStatusAsync();
+        await Tick(laptop, 1, 3600);
+        await Tick(laptop);
+        Assert.Equal(LightLevel.High, laptop.Settings.Lighting!.Level);
+        Assert.Equal(2, Writes().Count);
+        Assert.Equal(Writes()[0], Writes()[1]);
     }
 
     [Fact]
