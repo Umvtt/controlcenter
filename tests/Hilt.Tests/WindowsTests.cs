@@ -37,6 +37,7 @@ public class LayoutTests
 
 /// <summary>Real Windows calls. Skipped elsewhere.</summary>
 [SupportedOSPlatform("windows")]
+[Collection("Alone")]
 public class WindowsTests
 {
     private static WindowsSystem System()
@@ -127,14 +128,38 @@ public class WindowsTests
     public void Repeated_connections_do_not_leak()
     {
         var system = System();
-        void Work() { for (var i = 0; i < 300; i++) system.ReadBattery(); }
-        Work();
+        const int calls = 300;
+
+        // First on purpose, to know that this test notices one lost handle per call.
+        var kept = new List<EventWaitHandle>();
+        var leak = LowestGrowth(() => kept.Add(new EventWaitHandle(false, EventResetMode.ManualReset)), calls);
+        kept.ForEach(k => k.Dispose());
+        Assert.InRange(leak.Handles, calls - 60, int.MaxValue);
+
+        var growth = LowestGrowth(() => system.ReadBattery(), calls);
+        Assert.InRange(growth.Handles, int.MinValue, 60);
+        Assert.InRange(growth.Memory, long.MinValue, 12_000_000);
+    }
+
+    /// <summary>
+    /// The numbers are for the whole process, and Windows and .NET open and close things of their own at any time. That
+    /// makes a single round jump now and then, but a leak grows in every round. So the lowest round counts.
+    /// </summary>
+    private static (int Handles, long Memory) LowestGrowth(Action work, int calls)
+    {
         using var process = global::System.Diagnostics.Process.GetCurrentProcess();
-        var (handles, memory) = (process.HandleCount, process.PrivateMemorySize64);
-        Work();
-        process.Refresh();
-        Assert.InRange(process.HandleCount - handles, -10_000, 60);
-        Assert.InRange(process.PrivateMemorySize64 - memory, long.MinValue, 12_000_000);
+        var rounds = new List<(int Handles, long Memory)>();
+        for (var i = 0; i < calls; i++) work();
+        for (var round = 0; round < 5; round++)
+        {
+            process.Refresh();
+            var (handles, memory) = (process.HandleCount, process.PrivateMemorySize64);
+            for (var i = 0; i < calls; i++) work();
+            process.Refresh();
+            rounds.Add((process.HandleCount - handles, process.PrivateMemorySize64 - memory));
+        }
+        Console.WriteLine($"Growth in each round of {calls} calls: {string.Join(", ", rounds.Select(r => $"{r.Handles} handles and {r.Memory / 1024} KB"))}");
+        return (rounds.Min(r => r.Handles), rounds.Min(r => r.Memory));
     }
 
     [Fact]
@@ -226,3 +251,7 @@ public class WindowsTests
 
     private static bool IsBuildServer => Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
 }
+
+/// <summary>Runs after all other tests, with nothing beside it.</summary>
+[CollectionDefinition("Alone", DisableParallelization = true)]
+public sealed class Alone;
