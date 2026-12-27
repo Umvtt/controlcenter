@@ -19,14 +19,15 @@ $mark = "$evil\RAN"
 Set-Content "$evil\p.c" "#include <windows.h>`nBOOL WINAPI DllMain(HINSTANCE i, DWORD r, LPVOID p) { if (r == 1) { HANDLE h = CreateFileA(`"$($mark -replace '\\','/')`", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0); if (h != INVALID_HANDLE_VALUE) CloseHandle(h); } return TRUE; }"
 gcc -shared -o "$evil\p.dll" "$evil\p.c"
 if ($LASTEXITCODE) { throw 'gcc failed' }
-$attack = @{ CORECLR_ENABLE_PROFILING = '1'; CORECLR_PROFILER = '{cf0d821e-299b-5307-a3d8-b283c03916dd}'; CORECLR_PROFILER_PATH = "$evil\p.dll"; DOTNET_GCPath = "$evil\p.dll" }
+$attack = @{ CORECLR_ENABLE_PROFILING = '1'; CORECLR_PROFILER = '{cf0d821e-299b-5307-a3d8-b283c03916dd}'; CORECLR_PROFILER_PATH = "$evil\p.dll" }
 $attack.GetEnumerator() | ForEach-Object { Set-Item "env:$($_.Key)" $_.Value }
 & tests\Hilt.Tests\bin\Release\net10.0\Hilt.Tests.exe -list classes | Out-Null
 Assert (Test-Path $mark) 'attack: it works on an ordinary .NET program, so this test means something'
 Remove-Item $mark
+$attack.DOTNET_GCPath = "$evil\p.dll"; $env:DOTNET_GCPath = $attack.DOTNET_GCPath
 [void](Run $app "--check `"$evil\report.txt`"")
 Assert (-not (Test-Path $mark)) 'attack: it does nothing to Hilt'
-$attack.Keys | ForEach-Object { Remove-Item "env:$_" }
+@($attack.Keys) | ForEach-Object { Remove-Item "env:$_" }
 
 $code = Run $app "--check `"$out\report.txt`""
 Get-Content "$out\report.txt"
@@ -48,8 +49,8 @@ foreach ($mode in 'real', 'demo') {
     $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
     [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
     $picture.Save("$out\$mode.png")
-    # Every library has to come from Windows or from Program Files, and nothing may talk to the network.
-    $strange = $first.Modules.FileName | Where-Object { $_ -notlike "$env:SystemRoot\*" -and $_ -notlike "$env:ProgramFiles\Hilt\*" }
+    # Every library has to come from Windows, its virus scanner or Program Files, and nothing may talk to the network.
+    $strange = $first.Modules.FileName | Where-Object { $_ -notlike "$env:SystemRoot\*" -and $_ -notlike "$env:ProgramFiles\Hilt\*" -and $_ -notlike "$env:ProgramData\Microsoft\Windows Defender\Platform\*" }
     Assert (-not $strange) "$mode`: no libraries from other places $strange"
     $network = @(Get-NetTCPConnection -OwningProcess $first.Id -ErrorAction Ignore) + @(Get-NetUDPEndpoint -OwningProcess $first.Id -ErrorAction Ignore)
     Assert ($network.Count -eq 0) "$mode`: no network connections"

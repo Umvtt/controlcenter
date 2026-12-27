@@ -41,7 +41,7 @@ The laptop's BIOS offers a Windows interface (`RW_GMWMI`) that takes 32-byte com
 - On a computer that is not an Excalibur, it sends nothing at all.
 - If anything about the laptop is not as expected, the controls stay locked until you unlock them.
 - The first start changes nothing until you choose something.
-- It warns you if the processor is hot while both fans stand still.
+- While its window is open, it warns you if the processor is hot and both fans stand still.
 - While the window is closed, it does not ask the hardware for readings, and the NVIDIA chip can sleep.
 
 One side effect to know about: reading the sensors also raises the firmware's "software may set the fans" flag, exactly as Casper's own app and the Linux drivers do. That changes nothing by itself. If another tool has set a fixed fan speed, that speed can then stay in force, so shut the laptop down completely after using such a tool.
