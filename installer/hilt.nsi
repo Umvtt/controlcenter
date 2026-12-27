@@ -1,4 +1,4 @@
-; Builds the Hilt setup file. Run with: makensis -DVERSION=1.0.2 -DSOURCE=<publish folder> -DOUTPUT=<file> hilt.nsi
+; Builds the Hilt setup file. Run with: makensis -DVERSION=1.0.3 -DSOURCE=<publish folder> -DOUTPUT=<file> hilt.nsi
 Unicode true
 SetCompressor /SOLID lzma
 !include "MUI2.nsh"

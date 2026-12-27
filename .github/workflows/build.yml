@@ -60,8 +60,10 @@ jobs:
       - name: Install, use and remove it
         run: ./installer/smoke-test.ps1
 
+      # Only from the main branch, and only when every check above passed. Code that somebody proposes in a pull request
+      # is built and tested too, but nobody should install it by mistake.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: Hilt
           path: |

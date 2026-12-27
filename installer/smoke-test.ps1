@@ -1,6 +1,7 @@
 # Installs the setup file on a build server, starts the real program, and removes it again.
 $ErrorActionPreference = 'Stop'
 $app = "$env:ProgramFiles\Hilt\Hilt.exe"
+$data = "$env:ProgramFiles\Hilt\Data"
 $out = New-Item dist\smoke -ItemType Directory -Force
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -25,14 +26,28 @@ $attack.GetEnumerator() | ForEach-Object { Set-Item "env:$($_.Key)" $_.Value }
 Assert (Test-Path $mark) 'attack: it works on an ordinary .NET program, so this test means something'
 Remove-Item $mark
 $attack.DOTNET_GCPath = "$evil\p.dll"; $env:DOTNET_GCPath = $attack.DOTNET_GCPath
-[void](Run $app "--check `"$evil\report.txt`"")
+[void](Run $app '--check')
 Assert (-not (Test-Path $mark)) 'attack: it does nothing to Hilt'
 @($attack.Keys) | ForEach-Object { Remove-Item "env:$_" }
 
-$code = Run $app "--check `"$out\report.txt`""
-Get-Content "$out\report.txt"
+# Attack: whoever starts Hilt names a file for it to overwrite.
+Set-Content "$evil\victim.txt" 'untouched'
+$code = Run $app "--check `"$evil\victim.txt`""
+Assert ((Get-Content "$evil\victim.txt") -eq 'untouched') 'attack: the check does not write to a file named by others'
+Get-Content "$data\report.txt"
 Assert ($code -eq 1) 'the check says this computer is not supported'
-Assert ((Get-Content "$out\report.txt" -Raw) -match 'is not a Casper Excalibur') 'and says why'
+Assert ((Get-Content "$data\report.txt" -Raw) -match 'is not a Casper Excalibur') 'and says why'
+
+# Attack: an ordinary program leaves damaged settings in the profile for a copy that is not installed. An older Hilt
+# read them there and copied them to a second name, which could have been a link to any file.
+$profileFolder = New-Item "$env:LOCALAPPDATA\Hilt" -ItemType Directory -Force
+Set-Content "$profileFolder\settings.json" 'damaged'
+$loose = Start-Process dist\app\Hilt.exe '--tray' -PassThru
+Start-Sleep 5
+Assert (-not $loose.HasExited) 'a copy that is not installed starts'
+Assert ((Run 'dist\app\Hilt.exe' '--quit') -eq 0) 'and closes when asked'
+Assert (@(Get-ChildItem $profileFolder -Force).Count -eq 1) 'attack: it touches nothing in the profile'
+Remove-Item $profileFolder -Recurse
 
 # Attack: an ordinary program takes the names Hilt used to have before Hilt starts, and holds on to them.
 $names = @((New-Object System.Threading.Mutex $true, 'Local\Hilt.8b0c5f3e.Running'))
@@ -66,7 +81,6 @@ foreach ($mode in 'real', 'demo') {
     Assert $first.HasExited "$mode`: and is gone by the time that answers"
 }
 
-$data = "$env:ProgramFiles\Hilt\Data"
 Assert (-not (Test-Path "$env:LOCALAPPDATA\Hilt") -and -not (Test-Path "$env:APPDATA\Hilt")) 'nothing is written where any program could redirect it'
 $writers = Get-ChildItem "$env:ProgramFiles\Hilt" -Recurse -Force | ForEach-Object { (Get-Acl $_.FullName).Access } |
     Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band 0xD0156) -and $_.IdentityReference -notmatch 'Administrators|SYSTEM|TrustedInstaller|CREATOR OWNER' }

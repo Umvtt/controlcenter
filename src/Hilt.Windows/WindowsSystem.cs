@@ -27,9 +27,6 @@ public sealed class WindowsSystem : ISystem
         static string Text(RegistryKey? key, string name) => (key?.GetValue(name) as string)?.Trim() ?? "";
     }
 
-    /// <summary>Whether this copy is in Program Files, where only administrators can replace it.</summary>
-    public static bool IsInstalled => StartupTask.IsProtectedLocation(Environment.ProcessPath);
-
     /// <summary>
     /// Call first. From here on, libraries are only looked for beside the program and in System32, and never in the
     /// current folder or in the PATH, where any program can put a file.

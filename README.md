@@ -8,7 +8,7 @@ It has no driver, no background service, no account, and no code that connects t
 
 ## Install
 
-1. Open the newest run under [Actions](../../actions), and download **Hilt** at the bottom of the page.
+1. Open the newest run with a green check mark in [this list](../../actions/workflows/build.yml?query=branch%3Amain+event%3Apush+is%3Asuccess), and download **Hilt** at the bottom of the page. Never install a file from a run that belongs to a pull request: that is code somebody proposed, and nobody may have read it yet.
 2. Unzip it and run `Hilt-setup.exe`. Windows warns about an unknown publisher because the file is not signed.
 3. Close Casper's own Control Center first, if you have it. Both write to the same place.
 4. Open **System check** in Hilt and confirm that everything passes.
@@ -51,12 +51,12 @@ One side effect to know about: reading the sensors also raises the firmware's "s
 An administrator program is a target: an ordinary program that can influence it becomes an administrator too. So Hilt
 
 - is compiled to native code. The normal .NET runtime loads extra code named in the user's environment variables, before the program itself starts;
-- keeps its settings and log in Program Files, not in the user's profile, where any program can swap a file for a link;
+- keeps its settings, log and report in Program Files, even when it is not installed, not in the user's profile, where any program can swap a file for a link;
 - loads libraries only from its own folder and System32;
 - starts with Windows only when it is installed in Program Files, through a task that only administrators can change;
 - keeps the signals that open and close it in a place that only administrator programs can enter, so an ordinary program cannot close it or keep it from starting.
 
-The build server tries these attacks on the finished setup file every time ([`smoke-test.ps1`](installer/smoke-test.ps1)). What remains: the files are not signed. A copy that is not installed, such as one you built yourself, keeps its settings in your profile and does not have this protection for them.
+The build server tries these attacks on the finished setup file every time ([`smoke-test.ps1`](installer/smoke-test.ps1)). What remains: the files are not signed. Any program of yours can replace a copy that is not installed, such as one you built yourself, before you start it, so install Hilt for everyday use. Such a copy also leaves `Program Files\Hilt\Data` behind.
 
 ## What it does not do
 
@@ -72,7 +72,7 @@ On Windows, you need the [.NET 10 SDK](https://dotnet.microsoft.com/download), t
 dotnet run --project tests/Hilt.Tests
 dotnet restore src/Hilt.App
 dotnet publish src/Hilt.App -c Release -r win-x64 --no-restore -o dist/app
-makensis -DVERSION=1.0.2 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
+makensis -DVERSION=1.0.3 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
 ```
 
 `dotnet run --project src/Hilt.App -- --demo` opens the app with a simulated laptop. It also works on Linux.
