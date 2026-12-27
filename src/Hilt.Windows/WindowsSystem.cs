@@ -1,7 +1,5 @@
-using EnumerationOptions = System.Management.EnumerationOptions;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Management;
 using System.Runtime.InteropServices;
 using Hilt.Core.Firmware;
 using Hilt.Core.Host;
@@ -29,6 +27,29 @@ public sealed class WindowsSystem : ISystem
         static string Text(RegistryKey? key, string name) => (key?.GetValue(name) as string)?.Trim() ?? "";
     }
 
+    /// <summary>Whether this copy is in Program Files, where only administrators can replace it.</summary>
+    public static bool IsInstalled => StartupTask.IsProtectedLocation(Environment.ProcessPath);
+
+    /// <summary>
+    /// Call first. From here on, libraries are only looked for beside the program and in System32, and never in the
+    /// current folder or in the PATH, where any program can put a file.
+    /// </summary>
+    public static void RestrictLibraries() => SetDefaultDllDirectories(ApplicationFolder | System32Folder);
+
+    /// <summary>Allows the copy that is already running to come to the front when the owner starts a second one.</summary>
+    public static void AllowOtherToFront() => AllowSetForegroundWindow(AnyProcess);
+
+    /// <summary>
+    /// Opens a folder without asking the registry which program does that: the answer for the current user can be
+    /// changed by any program, and Hilt would start it as administrator.
+    /// </summary>
+    public void OpenFolder(string path)
+    {
+        var explorer = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false };
+        explorer.ArgumentList.Add(path);
+        Process.Start(explorer)?.Dispose();
+    }
+
     public IFirmwareTransport OpenFirmware() => new WmiFirmwareTransport();
 
     public bool IsVendorAppRunning()
@@ -43,6 +64,13 @@ public sealed class WindowsSystem : ISystem
     }
 
     public bool IsOnBattery() => GetSystemPowerStatus(out var power) && power.AcLine == 0;
+
+    public TimeSpan TimeAsleep()
+    {
+        // One clock counts everything since the start of Windows, the other leaves out sleep.
+        if (!QueryUnbiasedInterruptTime(out var awake)) return TimeSpan.Zero;
+        return TimeSpan.FromMilliseconds(Environment.TickCount64) - TimeSpan.FromTicks((long)awake);
+    }
 
     public SystemReading Read()
     {
@@ -69,34 +97,24 @@ public sealed class WindowsSystem : ISystem
 
     public BatteryReading? ReadBattery()
     {
-        var status = First("SELECT ChargeRate, DischargeRate, Charging, Discharging FROM BatteryStatus");
-        if (status is null) return null;
-        double? watts = Equals(status["Charging"], true) ? Milliwatts(status["ChargeRate"])
-            : Equals(status["Discharging"], true) ? -Milliwatts(status["DischargeRate"]) : 0;
-
-        var full = Number(First("SELECT FullChargedCapacity FROM BatteryFullChargedCapacity")?["FullChargedCapacity"]);
-        var design = Number(First("SELECT DesignedCapacity FROM BatteryStaticData")?["DesignedCapacity"]);
-        double? health = full is > 0 && design is > 0 ? Math.Min(100, 100.0 * full.Value / design.Value) : null;
-        return new BatteryReading(watts, health);
-
-        static long? Number(object? value) => value is null ? null : Convert.ToInt64(value);
-        // Some batteries report 0x80000000 for "unknown".
-        static double? Milliwatts(object? value) => Number(value) is { } n and >= 0 and < 400_000 ? n / 1000.0 : null;
-
-        static Dictionary<string, object?>? First(string query)
+        try
         {
-            try
-            {
-                using var searcher = new ManagementObjectSearcher(new ManagementScope(@"root\WMI"), new ObjectQuery(query), new EnumerationOptions { Timeout = TimeSpan.FromSeconds(3) });
-                using var results = searcher.Get();
-                foreach (var result in results)
-                {
-                    using (result) return result.Properties.Cast<PropertyData>().ToDictionary(p => p.Name, p => (object?)p.Value);
-                }
-            }
-            catch (Exception e) when (e is ManagementException or COMException or UnauthorizedAccessException) { }
-            return null;
+            using var connection = new WmiConnection(@"root\WMI");
+            using var status = connection.First("SELECT * FROM BatteryStatus");
+            if (status is null) return null;
+            var watts = status.Flag("Charging") ? Watts(status.Number("ChargeRate"))
+                : status.Flag("Discharging") ? -Watts(status.Number("DischargeRate")) : 0;
+
+            using var full = connection.First("SELECT * FROM BatteryFullChargedCapacity");
+            using var design = connection.First("SELECT * FROM BatteryStaticData");
+            double? health = full?.Number("FullChargedCapacity") is > 0 and var now && design?.Number("DesignedCapacity") is > 0 and var original
+                ? Math.Min(100, 100.0 * now / original) : null;
+            return new BatteryReading(watts, health);
         }
+        catch (Exception e) when (e is COMException or UnauthorizedAccessException or TimeoutException) { return null; }
+
+        // Some batteries report 0x80000000 for "unknown", which arrives as a negative number.
+        static double? Watts(long? milliwatts) => milliwatts is >= 0 and < 400_000 ? milliwatts / 1000.0 : null;
     }
 
     public GpuReading? ReadGpu() => _nvml.Read();
@@ -142,5 +160,10 @@ public sealed class WindowsSystem : ISystem
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetSystemPowerStatus(out PowerStatus status);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetSystemTimes(out ulong idle, out ulong kernel, out ulong user);
+    [DllImport("kernel32.dll")] private static extern bool QueryUnbiasedInterruptTime(out ulong time);
+    private const uint ApplicationFolder = 0x200, System32Folder = 0x800;
+    [DllImport("kernel32.dll")] private static extern bool SetDefaultDllDirectories(uint folders);
+    private const int AnyProcess = -1;
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int process);
     [DllImport("powrprof.dll")] private static extern uint PowerSetActiveOverlayScheme(Guid scheme);
 }

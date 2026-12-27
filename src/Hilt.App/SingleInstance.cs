@@ -28,15 +28,18 @@ public sealed class SingleInstance : IDisposable
 
     public void AskToShow() => _show?.Set();
 
-    public void AskToQuit()
+    /// <summary>False when the running copy is still there after a while.</summary>
+    public bool AskToQuit()
     {
-        if (IsFirst) return;
+        if (IsFirst) return true;
         _quit?.Set();
         try
         {
-            if (_mutex.WaitOne(TimeSpan.FromSeconds(10))) _mutex.ReleaseMutex();
+            if (!_mutex.WaitOne(TimeSpan.FromSeconds(10))) return false;
         }
-        catch (AbandonedMutexException) { _mutex.ReleaseMutex(); }
+        catch (AbandonedMutexException) { }
+        _mutex.ReleaseMutex();
+        return true;
     }
 
     public void Listen(Action show, Action quit)

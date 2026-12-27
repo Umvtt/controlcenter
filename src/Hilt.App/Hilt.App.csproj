@@ -8,12 +8,13 @@
     <Description>Control center for the Casper Excalibur G911</Description>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <!-- Needs no .NET installation. The native libraries stay beside the exe on purpose: packed inside, they would be
-         unpacked to a temporary folder that any program can write to, which is not safe for an administrator app. -->
-    <PublishSingleFile>true</PublishSingleFile>
-    <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
-    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
-    <DebugType>embedded</DebugType>
+    <!-- Compiled to native code, for security. The .NET runtime loads extra code named in environment variables
+         (DOTNET_STARTUP_HOOKS, CORECLR_PROFILER_PATH) before a program's own code starts. Any program can set those for
+         the user, and Windows passes them on to the user's administrator programs. A native build has no such loader. -->
+    <PublishAot>true</PublishAot>
+    <ControlFlowGuard>Guard</ControlFlowGuard>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <EventSourceSupport>false</EventSourceSupport>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />

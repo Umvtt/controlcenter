@@ -71,6 +71,17 @@ public class PowerWatcherTests
     }
 
     [Fact]
+    public void A_short_sleep_is_noticed_by_the_time_asleep()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var asleep = TimeSpan.FromHours(3);
+        Assert.Equal(PowerEvent.None, _watcher.Tick(false, now, asleep));
+        Assert.Equal(PowerEvent.None, _watcher.Tick(false, now += TimeSpan.FromSeconds(2), asleep + TimeSpan.FromMilliseconds(15)));
+        Assert.Equal(PowerEvent.Resumed, _watcher.Tick(false, now += TimeSpan.FromSeconds(7), asleep += TimeSpan.FromSeconds(5)));
+        Assert.Equal(PowerEvent.None, _watcher.Tick(false, now + TimeSpan.FromSeconds(2), asleep));
+    }
+
+    [Fact]
     public void A_long_gap_means_sleep()
     {
         Tick(false);
@@ -114,6 +125,38 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(new AppSettings(), store.Current);
         Assert.NotNull(store.LoadProblem);
         Assert.Equal(content, File.ReadAllText(File1 + ".unreadable"));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "Lighting": {}, "PluggedIn": {}, "SomethingFromTheFuture": [1, { "a": null }] }""")]
+    public void Missing_values_get_their_defaults(string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(File1)!);
+        File.WriteAllText(File1, content);
+        var store = new SettingsStore(File1);
+        Assert.Null(store.LoadProblem);
+        Assert.Equal(new AppSettings() with { Lighting = store.Current.Lighting is null ? null : new() }, store.Current);
+    }
+
+    [Fact]
+    public void No_damage_to_the_file_can_stop_the_app_from_starting()
+    {
+        new SettingsStore(File1).Update(s => s with { Mode = PowerMode.Gaming, Lighting = new(), OnBattery = new() { RefreshRate = 60 } });
+        var good = File.ReadAllBytes(File1);
+        var random = new Random(11);
+        for (var i = 0; i < 3000; i++)
+        {
+            var bad = (byte[])good.Clone();
+            for (var n = random.Next(1, 6); n > 0; n--) bad[random.Next(bad.Length)] = (byte)random.Next(256);
+            if (random.Next(4) == 0) bad = bad[..random.Next(bad.Length)];
+            File.WriteAllBytes(File1, bad);
+            var settings = new SettingsStore(File1).Current;
+            // Whatever was read can be turned into commands and saved again.
+            settings.Lighting?.ToCommands();
+            if (settings.Mode is { } mode) FirmwareCommand.SetPowerMode(mode);
+            Assert.Null(settings.OnBattery.RefreshRate is { } r && r is < 24 or > 1000 ? "out of range" : null);
+        }
     }
 
     [Fact]
@@ -287,6 +330,95 @@ public sealed class ControllerTests : IDisposable
         await Tick(laptop, 4);
         Assert.True(laptop.Support.Monitoring);
         Assert.Equal([Office], Writes());
+    }
+
+    [Fact]
+    public async Task A_version_that_comes_late_unlocks_and_restores_once()
+    {
+        _system.Firmware.BeforeSend = c => { if (c.Name.Contains("version")) throw new InvalidOperationException("busy"); };
+        var laptop = Create(settings: s => s with { Mode = PowerMode.Office });
+        await laptop.StartAsync();
+        Assert.True(laptop.Support.Monitoring);
+        Assert.False(laptop.CanSetPower);
+        _system.Firmware.BeforeSend = null;
+        await Tick(laptop, 20);
+        Assert.True(laptop.CanSetPower);
+        Assert.Equal([Office], Writes());
+    }
+
+    [Fact]
+    public async Task A_version_that_never_comes_is_not_asked_for_forever_and_does_not_undo_choices()
+    {
+        _system.Firmware.BeforeSend = c => { if (c.Name.Contains("version")) throw new InvalidOperationException("unknown"); };
+        var laptop = Create(settings: s => s with { Unlocked = true, Mode = PowerMode.Office });
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Gaming);
+        await Tick(laptop, 2000);
+        var sent = _system.Firmware.Sent.Count;
+        await Tick(laptop, 2000);
+        Assert.Equal(sent, _system.Firmware.Sent.Count);
+        Assert.Equal([Office, Gaming], Writes());
+    }
+
+    [Theory]
+    [InlineData(95, 0, 0, true)]
+    [InlineData(95, 0, 2400, false)]
+    [InlineData(60, 0, 0, false)]
+    public async Task Fans_that_stand_still_in_the_heat_are_reported_once(byte cpu, int fan1, int fan2, bool warns)
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        _system.Firmware.AlterReply = r =>
+        {
+            r[4] = cpu;
+            BitConverter.TryWriteBytes(r.AsSpan(12), fan1);
+            BitConverter.TryWriteBytes(r.AsSpan(16), fan2);
+            return r;
+        };
+        for (var i = 0; i < 4; i++) await laptop.ReadStatusAsync();
+        Assert.Empty(_problems);
+        for (var i = 0; i < 20; i++) await laptop.ReadStatusAsync();
+        Assert.Equal(warns ? 1 : 0, _problems.Count);
+        Assert.Empty(Writes());
+    }
+
+    /// <summary>Everything at once from many threads, on firmware that fails a third of the time.</summary>
+    [Fact]
+    public async Task The_last_choice_wins_after_chaos()
+    {
+        var shaky = new Random(3);
+        _system.Firmware.BeforeSend = _ => { lock (shaky) if (shaky.Next(3) == 0) throw new InvalidOperationException("shaky"); };
+        var laptop = Create(settings: s => s with { Automation = true, OnBattery = new() { Mode = PowerMode.Office, LightsOff = true, RefreshRate = 60 } });
+        await laptop.StartAsync();
+        var ticks = Task.Run(async () =>
+        {
+            for (var i = 0; i < 150; i++) { _system.OnBattery = i / 7 % 2 == 0; await Tick(laptop, 1, i % 40 == 0 ? 60 : 2); }
+        }, TestContext.Current.CancellationToken);
+        await Task.WhenAll([ticks, .. Enumerable.Range(0, 6).Select(n => Task.Run(async () =>
+        {
+            var random = new Random(n);
+            for (var i = 0; i < 60; i++)
+            {
+                switch (random.Next(5))
+                {
+                    case 0: await laptop.SetModeAsync((PowerMode)random.Next(3)); break;
+                    case 1: await laptop.SetLightingAsync(new() { Level = (LightLevel)random.Next(3), OneColor = false, Right = new((byte)i, 0, 0) }); break;
+                    case 2: await laptop.ReadStatusAsync(); break;
+                    case 3: await laptop.SetRefreshRateAsync(random.Next(2) == 0 ? 60 : 165); break;
+                    default: await laptop.CheckAsync(); break;
+                }
+            }
+        }))]);
+
+        _system.Firmware.BeforeSend = null;
+        await laptop.CheckAsync();
+        await laptop.SetLightingAsync(new() { Left = new(9, 8, 7) });
+        await laptop.SetModeAsync(PowerMode.Gaming);
+        Assert.Equal((PowerMode.Gaming, (byte)1), (laptop.AppliedMode, _system.Firmware.Mode));
+        Assert.Equal(["00FB00010600000007080912", Gaming], Writes()[^2..]);
+        Assert.Equal((PowerMode.Gaming, new Rgb(9, 8, 7)), (laptop.Settings.Mode, laptop.Settings.Lighting!.Left));
+        var reread = new SettingsStore(Path.Combine(_folder, "settings.json")).Current;
+        Assert.Equal(laptop.Settings, reread);
     }
 
     [Fact]

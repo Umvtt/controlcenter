@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Hilt.Core.Control;
 using Hilt.Core.Host;
 
@@ -21,7 +20,7 @@ public sealed class SettingsViewModel : Observable
         Themes.Show(t => t == laptop.Settings.Theme);
         OpenLog = new Command(() =>
         {
-            try { Process.Start(new ProcessStartInfo(log.Folder) { UseShellExecute = true })?.Dispose(); }
+            try { system.OpenFolder(log.Folder); }
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception) { problem($"The folder could not be opened: {e.Message}"); }
         });
     }

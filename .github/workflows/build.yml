@@ -16,10 +16,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      # Everything that goes into the setup file is pinned: a tag can be moved to other code, a commit cannot.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          dotnet-version: 10.0.x
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
 
       - name: Test
         env:
@@ -40,9 +43,13 @@ jobs:
       - name: Build the setup file
         run: |
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
-          dotnet publish src/Hilt.App -c Release -r win-x64 -o dist/app
+          # Restored separately, because the lock files cover all systems and "-r" would ask for only one.
+          dotnet restore src/Hilt.App
           if ($LASTEXITCODE) { exit 1 }
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          dotnet publish src/Hilt.App -c Release -r win-x64 --no-restore -o dist/app
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem dist/app | Format-Table Name, Length
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis --version 3.13.0 -y --no-progress }
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 -DVERSION="$version" -DSOURCE="$PWD\dist\app" -DOUTPUT="$PWD\dist\Hilt-setup.exe" installer\hilt.nsi
           if ($LASTEXITCODE) { exit 1 }
           (Get-FileHash dist\Hilt-setup.exe -Algorithm SHA256).Hash | Tee-Object dist\Hilt-setup.exe.sha256
@@ -50,14 +57,14 @@ jobs:
       - name: Install, use and remove it
         run: ./installer/smoke-test.ps1
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: Hilt
           path: |
             dist/Hilt-setup.exe
             dist/Hilt-setup.exe.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: Test pictures

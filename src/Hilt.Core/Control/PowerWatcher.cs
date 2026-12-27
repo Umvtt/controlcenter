@@ -4,7 +4,8 @@ public enum PowerEvent { None, PluggedIn, Unplugged, Resumed }
 
 /// <summary>
 /// Turns a steady tick into events. A change of power source has to hold for two ticks, so a loose plug does not
-/// flip settings back and forth. A long gap between ticks means the laptop was asleep.
+/// flip settings back and forth. Sleep shows in the count of time asleep, however short it was, and otherwise as a
+/// long gap between ticks.
 /// </summary>
 public sealed class PowerWatcher
 {
@@ -14,13 +15,15 @@ public sealed class PowerWatcher
     private bool? _settled;
     private bool? _candidate;
     private DateTimeOffset? _lastTick;
+    private TimeSpan? _lastAsleep;
 
     public bool? OnBattery => _settled;
 
-    public PowerEvent Tick(bool onBattery, DateTimeOffset now)
+    public PowerEvent Tick(bool onBattery, DateTimeOffset now, TimeSpan asleep = default)
     {
-        var slept = _lastTick is { } last && now - last > SleepGap;
+        var slept = (_lastTick is { } last && now - last > SleepGap) || (_lastAsleep is { } before && asleep - before > TimeSpan.FromSeconds(1));
         _lastTick = now;
+        _lastAsleep = asleep;
 
         if (_settled is null)
         {

@@ -94,6 +94,10 @@ public sealed class FirmwareCommand
 
     public byte[] ToArray() => (byte[])_bytes.Clone();
 
+    /// <summary>
+    /// Also sets the firmware's "software may set the fans" flag (OMCC), as in Casper's own app. Without a fixed speed
+    /// from another tool, the firmware keeps running the fans.
+    /// </summary>
     public static FirmwareCommand ReadStatus() => new("read status", Read, Status);
 
     public static FirmwareCommand ReadInterface() => new("read interface version", Read, Interface);

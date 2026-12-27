@@ -28,6 +28,8 @@ VIAddVersionKey "LegalCopyright" ""
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
+  ; Also when another folder is given on the command line: only here may nobody but an administrator change the files.
+  StrCpy $INSTDIR "$PROGRAMFILES64\Hilt"
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "Hilt needs 64-bit Windows." /SD IDOK
     Abort
@@ -38,14 +40,19 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; The folder is fixed to Program Files: only there is it safe to start with Windows as administrator.
 Section
   SetRegView 64
   SetShellVarContext all
   ${If} ${FileExists} "$INSTDIR\Hilt.exe"
-    ExecWait '"$INSTDIR\Hilt.exe" --quit'
+    ExecWait '"$INSTDIR\Hilt.exe" --quit' $0
+    ${If} $0 <> 0
+      MessageBox MB_ICONSTOP "Hilt is still running. Quit it from the tray and run this setup again." /SD IDOK
+      SetErrorLevel 2
+      Abort "Hilt is still running."
+    ${EndIf}
   ${EndIf}
   SetOutPath "$INSTDIR"
+  Delete "$INSTDIR\*.dll"
   File "${SOURCE}\*.exe"
   File "${SOURCE}\*.dll"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -68,6 +75,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Hilt.lnk"
   Delete "$INSTDIR\*.exe"
   Delete "$INSTDIR\*.dll"
+  RMDir /r "$INSTDIR\Data"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNINSTALL}"
 SectionEnd

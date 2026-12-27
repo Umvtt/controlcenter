@@ -24,15 +24,28 @@ public sealed class SimulatedSystem : ISystem
     public IFirmwareTransport OpenFirmware() => Firmware;
     public bool IsVendorAppRunning() => VendorAppRunning;
     public bool IsOnBattery() => OnBattery;
+    public TimeSpan Asleep { get; set; }
+    public TimeSpan TimeAsleep() => Asleep;
+    public bool GpuInUse { get; private set; }
+    public Action? BeforeGpu { get; set; }
+    public int DisplayReads { get; private set; }
 
     public SystemReading Read() => new(Math.Clamp(34 + 22 * Math.Sin(Seconds / 7) + 6 * Math.Sin(Seconds), 0, 100),
         13.4, 31.7, OnBattery, OnBattery ? 64 : 96);
     public BatteryReading ReadBattery() => new(OnBattery ? -21.4 : 0, 91);
-    public GpuReading ReadGpu() => new("NVIDIA GeForce RTX 3070 Laptop GPU", (int)(58 + 5 * Math.Sin(Seconds / 9)), (int)(48 + 30 * Math.Sin(Seconds / 11)), 78.2);
+    public GpuReading ReadGpu()
+    {
+        BeforeGpu?.Invoke();
+        GpuInUse = true;
+        return Gpu();
+    }
 
-    public void ReleaseGpu() { }
+    private GpuReading Gpu() => new("NVIDIA GeForce RTX 3070 Laptop GPU", (int)(58 + 5 * Math.Sin(Seconds / 9)), (int)(48 + 30 * Math.Sin(Seconds / 11)), 78.2);
 
-    public DisplayState GetDisplay() => _display;
+    public void ReleaseGpu() => GpuInUse = false;
+    public void OpenFolder(string path) { }
+
+    public DisplayState GetDisplay() { DisplayReads++; return _display; }
     public void SetRefreshRate(int hertz) => _display = _display with { RefreshRate = hertz };
     public void SetWindowsPowerMode(PowerMode mode) => WindowsPowerMode = mode;
     public bool? GetStartWithWindows(out string? reason) { reason = null; return _startWithWindows; }

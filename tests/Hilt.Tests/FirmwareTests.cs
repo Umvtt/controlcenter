@@ -197,3 +197,29 @@ public class FirmwareChannelTests
         await Assert.ThrowsAsync<FirmwareException>(() => channel.ReadStatusAsync());
     }
 }
+
+public class RandomReplyTests
+{
+    [Fact]
+    public void No_reply_can_crash_the_reader_or_pass_with_impossible_numbers()
+    {
+        var random = new Random(5);
+        for (var i = 0; i < 200_000; i++)
+        {
+            var reply = new byte[random.Next(40)];
+            random.NextBytes(reply);
+            if (reply.Length > 24 && random.Next(2) == 0)
+            {
+                // A right header and small numbers, so that the checks behind it are reached too.
+                FirmwareCommand.ReadStatus().ToArray().AsSpan(0, 4).CopyTo(reply);
+                for (var n = 4; n < 24; n++) if (n % 4 > 1) reply[n] = 0;
+            }
+            InterfaceInfo.TryParse(reply, out _);
+            if (!StatusReading.TryParse(reply, out var status)) continue;
+            Assert.Equal(32, Math.Min(32, reply.Length));
+            Assert.InRange(status.CpuTemperature, 5, 115);
+            Assert.True(status.CpuFanRpm is null or (>= 0 and <= 10_000));
+            Assert.True(status.KeyboardLevel is null or LightLevel.Off or LightLevel.Low or LightLevel.High);
+        }
+    }
+}

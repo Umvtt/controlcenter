@@ -9,8 +9,24 @@ Add-Type -Namespace Hilt -Name Native -MemberDefinition '[DllImport("user32.dll"
 function Assert($condition, $message) { if (-not $condition) { throw "FAILED: $message" } else { "ok: $message" } }
 function Run($file, $arguments) { $p = Start-Process $file $arguments -PassThru; if (-not $p.WaitForExit(60000)) { throw "$file $arguments did not finish" }; $p.ExitCode }
 
-Assert ((Run 'dist\Hilt-setup.exe' '/S') -eq 0) 'setup finishes'
-Assert (Test-Path $app) 'the program is installed'
+# Another folder is refused on purpose, because only Program Files is protected.
+Assert ((Run 'dist\Hilt-setup.exe' '/S /D=C:\Elsewhere') -eq 0) 'setup finishes'
+Assert ((Test-Path $app) -and -not (Test-Path C:\Elsewhere)) 'the program is installed in Program Files'
+
+# Attack: an ordinary program sets environment variables that make .NET programs load its code.
+$evil = New-Item "$env:TEMP\evil" -ItemType Directory -Force
+$mark = "$evil\RAN"
+Set-Content "$evil\p.c" "#include <windows.h>`nBOOL WINAPI DllMain(HINSTANCE i, DWORD r, LPVOID p) { if (r == 1) { HANDLE h = CreateFileA(`"$($mark -replace '\\','/')`", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0); if (h != INVALID_HANDLE_VALUE) CloseHandle(h); } return TRUE; }"
+gcc -shared -o "$evil\p.dll" "$evil\p.c"
+if ($LASTEXITCODE) { throw 'gcc failed' }
+$attack = @{ CORECLR_ENABLE_PROFILING = '1'; CORECLR_PROFILER = '{cf0d821e-299b-5307-a3d8-b283c03916dd}'; CORECLR_PROFILER_PATH = "$evil\p.dll"; DOTNET_GCPath = "$evil\p.dll" }
+$attack.GetEnumerator() | ForEach-Object { Set-Item "env:$($_.Key)" $_.Value }
+& tests\Hilt.Tests\bin\Release\net10.0\Hilt.Tests.exe -list classes | Out-Null
+Assert (Test-Path $mark) 'attack: it works on an ordinary .NET program, so this test means something'
+Remove-Item $mark
+[void](Run $app "--check `"$evil\report.txt`"")
+Assert (-not (Test-Path $mark)) 'attack: it does nothing to Hilt'
+$attack.Keys | ForEach-Object { Remove-Item "env:$_" }
 
 $code = Run $app "--check `"$out\report.txt`""
 Get-Content "$out\report.txt"
@@ -32,6 +48,11 @@ foreach ($mode in 'real', 'demo') {
     $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
     [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
     $picture.Save("$out\$mode.png")
+    # Every library has to come from Windows or from Program Files, and nothing may talk to the network.
+    $strange = $first.Modules.FileName | Where-Object { $_ -notlike "$env:SystemRoot\*" -and $_ -notlike "$env:ProgramFiles\Hilt\*" }
+    Assert (-not $strange) "$mode`: no libraries from other places $strange"
+    $network = @(Get-NetTCPConnection -OwningProcess $first.Id -ErrorAction Ignore) + @(Get-NetUDPEndpoint -OwningProcess $first.Id -ErrorAction Ignore)
+    Assert ($network.Count -eq 0) "$mode`: no network connections"
     "memory: $([math]::Round($first.WorkingSet64 / 1MB)) MB, processor time after 12 s: $([math]::Round($first.TotalProcessorTime.TotalSeconds, 1)) s"
 
     Assert ((Run $app '') -eq 0) "$mode`: a second start hands over to the first"
@@ -41,8 +62,13 @@ foreach ($mode in 'real', 'demo') {
     Assert $first.HasExited "$mode`: and is gone"
 }
 
-Get-Content "$env:LOCALAPPDATA\Hilt\hilt.log"
-Assert (-not (Select-String -Path "$env:LOCALAPPDATA\Hilt\hilt.log" -Pattern 'Crash|Interface error|Unexpected|Background error')) 'the log has no errors'
+$data = "$env:ProgramFiles\Hilt\Data"
+Assert (-not (Test-Path "$env:LOCALAPPDATA\Hilt") -and -not (Test-Path "$env:APPDATA\Hilt")) 'nothing is written where any program could redirect it'
+$writers = Get-ChildItem "$env:ProgramFiles\Hilt" -Recurse -Force | ForEach-Object { (Get-Acl $_.FullName).Access } |
+    Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band 0xD0156) -and $_.IdentityReference -notmatch 'Administrators|SYSTEM|TrustedInstaller|CREATOR OWNER' }
+Assert (-not $writers) "only administrators can change the files $($writers.IdentityReference)"
+Get-Content "$data\hilt.log"
+Assert (-not (Select-String -Path "$data\hilt.log" -Pattern 'Crash|Interface error|Unexpected|Background error')) 'the log has no errors'
 
 # Installing over a running copy has to replace it.
 Start-Process $app '--tray'

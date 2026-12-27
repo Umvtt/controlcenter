@@ -20,6 +20,9 @@ public interface ISystem
     bool IsVendorAppRunning();
 
     bool IsOnBattery();
+
+    /// <summary>How long the computer has slept since it was started.</summary>
+    TimeSpan TimeAsleep();
     SystemReading Read();
     BatteryReading? ReadBattery();
     GpuReading? ReadGpu();
@@ -31,6 +34,8 @@ public interface ISystem
     DisplayState? GetDisplay();
     void SetRefreshRate(int hertz);
     void SetWindowsPowerMode(PowerMode mode);
+
+    void OpenFolder(string path);
 
     /// <summary>Null when starting with Windows is not possible from here, with the reason in <paramref name="reason"/>.</summary>
     bool? GetStartWithWindows(out string? reason);

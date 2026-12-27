@@ -9,6 +9,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
     <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <!-- Only to create a stand-in for the laptop's firmware on the build server. -->
+    <PackageReference Include="System.Management" Version="10.0.16" />
     <ProjectReference Include="../../src/Hilt.App/Hilt.App.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>

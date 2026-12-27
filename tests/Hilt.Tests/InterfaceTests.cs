@@ -128,6 +128,48 @@ public sealed class InterfaceTests : IDisposable
     });
 
     [Fact]
+    public Task Hidden_window_lets_the_graphics_chip_sleep_even_when_closed_during_a_reading() => Run(async (window, main, _) =>
+    {
+        using var reading = new ManualResetEventSlim();
+        using var closed = new ManualResetEventSlim();
+        _system.BeforeGpu = () => { reading.Set(); closed.Wait(3000); };
+        for (var i = 0; i < 40 && !reading.IsSet; i++) await Settle(100);
+        Assert.True(reading.IsSet);
+        window.Hide();
+        await Settle(100);
+        closed.Set();
+        await Settle(400);
+        Assert.False(main.IsVisible);
+        Assert.False(_system.GpuInUse);
+    });
+
+    [Fact]
+    public Task Hidden_window_stops_the_keyboard_animation() => Run(async (window, main, _) =>
+    {
+        main.Page = Page.Keyboard;
+        await Settle();
+        var preview = window.GetVisualDescendants().OfType<Hilt.App.Controls.KeyboardPreview>().Single();
+        Assert.True(preview.IsTicking);
+        window.Hide();
+        await Settle();
+        Assert.False(preview.IsTicking);
+        window.Show();
+        await Settle();
+        Assert.True(preview.IsTicking);
+    }, settings: s => s with { Lighting = new() { Effect = LightEffect.Rainbow } });
+
+    [Fact]
+    public Task Refresh_rate_does_not_jump_back_after_a_change() => Run(async (window, main, _) =>
+    {
+        await Click(window, Find<RadioButton>(window, "60 Hz"));
+        for (var i = 0; i < 30; i++)
+        {
+            await Settle(100);
+            Assert.True(main.Overview.RefreshRates.Items.Single(r => r.Value == 60).IsSelected);
+        }
+    });
+
+    [Fact]
     public Task Clicking_a_mode_sends_it() => Run(async (window, main, laptop) =>
     {
         Assert.True(main.Overview.ShowModeHint);

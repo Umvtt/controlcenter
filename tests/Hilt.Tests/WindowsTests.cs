@@ -58,6 +58,29 @@ public class WindowsTests
     }
 
     [Fact]
+    public void Time_asleep_does_not_grow_while_awake()
+    {
+        var system = System();
+        var before = system.TimeAsleep();
+        Thread.Sleep(1500);
+        Assert.InRange((system.TimeAsleep() - before).TotalMilliseconds, -50, 50);
+    }
+
+    [Fact]
+    public void Repeated_connections_do_not_leak()
+    {
+        var system = System();
+        void Work() { for (var i = 0; i < 300; i++) system.ReadBattery(); }
+        Work();
+        using var process = global::System.Diagnostics.Process.GetCurrentProcess();
+        var (handles, memory) = (process.HandleCount, process.PrivateMemorySize64);
+        Work();
+        process.Refresh();
+        Assert.InRange(process.HandleCount - handles, -10_000, 60);
+        Assert.InRange(process.PrivateMemorySize64 - memory, long.MinValue, 12_000_000);
+    }
+
+    [Fact]
     public async Task A_computer_without_the_firmware_class_gives_a_clear_error()
     {
         var system = System();
@@ -76,6 +99,16 @@ public class WindowsTests
         system.SetStartWithWindows(false); // Nothing to remove is fine.
         system.SetStartWithWindows(true);
         Assert.True(system.GetStartWithWindows(out _));
+        var rules = File.ReadAllText(@"C:\Windows\System32\Tasks\Hilt");
+        Assert.Contains("--tray", rules);
+#pragma warning disable CA1416
+        var access = new FileInfo(@"C:\Windows\System32\Tasks\Hilt").GetAccessControl();
+        var writers = access.GetAccessRules(true, true, typeof(global::System.Security.Principal.SecurityIdentifier)).Cast<global::System.Security.AccessControl.FileSystemAccessRule>()
+            .Where(r => (r.FileSystemRights & (global::System.Security.AccessControl.FileSystemRights.WriteData | global::System.Security.AccessControl.FileSystemRights.ChangePermissions | global::System.Security.AccessControl.FileSystemRights.TakeOwnership)) != 0)
+            .Select(r => r.IdentityReference.Value).Except(["S-1-5-18", "S-1-5-32-544"]);
+#pragma warning restore CA1416
+        Assert.Empty(writers);
+        Assert.False(File.Exists(Path.Combine(AppContext.BaseDirectory, "startup-task.xml")));
         system.SetStartWithWindows(true);
         system.SetStartWithWindows(false);
         Assert.False(system.GetStartWithWindows(out _));
@@ -117,6 +150,12 @@ public class WindowsTests
             {
                 firmware.Send(command);
                 Assert.Equal(command.ToArray(), firmware.Receive());
+            }
+            for (var i = 0; i < 300; i++)
+            {
+                firmware.Send(FirmwareCommand.SetPowerMode((PowerMode)(i % 3)));
+                Assert.Equal(FirmwareCommand.SetPowerMode((PowerMode)(i % 3)).ToArray(), firmware.Receive());
+                if (i % 50 == 0) firmware.Reset();
             }
             firmware.Reset();
             firmware.Send(FirmwareCommand.ReadStatus());

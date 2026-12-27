@@ -20,6 +20,9 @@ public sealed class LaptopController : IDisposable
     private readonly bool _isExcalibur;
     private DateTimeOffset _nextRetry;
     private TimeSpan _retryDelay = TimeSpan.FromSeconds(5);
+    private int _versionRetries;
+    private string? _lastReadError;
+    private int _hotWithoutFans;
     private int _lightWrites;
     private bool _levelIsReported;
     private LightingSettings? _changedByKeys;
@@ -65,7 +68,7 @@ public sealed class LaptopController : IDisposable
     public async Task StartAsync()
     {
         await CheckAsync().ConfigureAwait(false);
-        _watcher.Tick(_system.IsOnBattery(), DateTimeOffset.UtcNow);
+        _watcher.Tick(_system.IsOnBattery(), DateTimeOffset.UtcNow, _system.TimeAsleep());
         _nextRetry = DateTimeOffset.UtcNow + _retryDelay;
         await RestoreAsync(includeSaved: Settings.ReapplyOnStart, CurrentRule()?.Mode ?? Settings.Mode).ConfigureAwait(false);
     }
@@ -106,13 +109,30 @@ public sealed class LaptopController : IDisposable
             var writes = Volatile.Read(ref _lightWrites);
             var status = await _firmware.ReadStatusAsync().ConfigureAwait(false);
             if (writes == Volatile.Read(ref _lightWrites)) FollowKeyboardKeys(status);
+            WatchFans(status);
+            _lastReadError = null;
             return status;
         }
         catch (FirmwareException e)
         {
-            _log(e.Message);
+            // Read again every two seconds: one line says it all.
+            if (_lastReadError != e.Message) _log(e.Message);
+            _lastReadError = e.Message;
             return null;
         }
+    }
+
+    /// <summary>
+    /// Reading the status also raises the firmware's "software may set the fans" flag, exactly as Casper's app does.
+    /// That is harmless until another fan tool has left a fixed speed behind, which would then stay in force. Hilt
+    /// cannot set fans, but it can notice.
+    /// </summary>
+    private void WatchFans(StatusReading status)
+    {
+        const int tooHot = 85, readings = 5;
+        _hotWithoutFans = status is { CpuTemperature: >= tooHot, CpuFanRpm: 0, GpuFanRpm: 0 } ? _hotWithoutFans + 1 : 0;
+        if (_hotWithoutFans == readings)
+            Report($"The processor is at {status.CpuTemperature} °C and both fans report 0 rpm. If the laptop feels hot and silent, shut it down completely. A fixed speed from another fan tool can cause this.");
     }
 
     /// <summary>
@@ -177,10 +197,11 @@ public sealed class LaptopController : IDisposable
     public async Task TickAsync(DateTimeOffset now)
     {
         var wasOnBattery = _watcher.OnBattery;
-        var change = _watcher.Tick(_system.IsOnBattery(), now);
-        if (_isExcalibur && !Support.Monitoring && now >= _nextRetry) await RetryAsync(now).ConfigureAwait(false);
+        var change = _watcher.Tick(_system.IsOnBattery(), now, _system.TimeAsleep());
+        if (NeedsRetry && now >= _nextRetry) await RetryAsync(now).ConfigureAwait(false);
         var changedByKeys = Interlocked.Exchange(ref _changedByKeys, null);
-        if (changedByKeys is not null && change != PowerEvent.Resumed && !LightsPaused)
+        if (changedByKeys is not null && change != PowerEvent.Resumed && !LightsPaused &&
+            Settings.Lighting is { } current && current == changedByKeys with { Level = current.Level })
         {
             _log($"Keyboard brightness changed with the keyboard: {changedByKeys.Level}");
             Save(s => s with { Lighting = changedByKeys });
@@ -203,13 +224,18 @@ public sealed class LaptopController : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Some firmware may never report its version, so that question is given up after a few tries.</summary>
+    private bool NeedsRetry => _isExcalibur && (!Support.Monitoring || (Interface is null && _versionRetries < 5));
+
     /// <summary>Right after signing in, Windows may not have its firmware interface ready yet. Try again, less and less often.</summary>
     private async Task RetryAsync(DateTimeOffset now)
     {
+        var (couldRead, couldSetPower) = (Support.Monitoring, CanSetPower);
+        if (couldRead) _versionRetries++;
         _retryDelay = TimeSpan.FromSeconds(Math.Min(300, _retryDelay.TotalSeconds * 2));
         _nextRetry = now + _retryDelay;
         await CheckAsync().ConfigureAwait(false);
-        if (Support.Monitoring)
+        if ((Support.Monitoring && !couldRead) || (CanSetPower && !couldSetPower))
             await RestoreAsync(includeSaved: Settings.ReapplyOnStart, CurrentRule()?.Mode ?? Settings.Mode).ConfigureAwait(false);
     }
 

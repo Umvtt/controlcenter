@@ -13,7 +13,7 @@ It has no driver, no background service, no account, and no code that connects t
 3. Close Casper's own Control Center first, if you have it. Both write to the same place.
 4. Open **System check** in Hilt and confirm that everything passes.
 
-Hilt asks for administrator rights because Windows only lets administrators talk to the laptop's firmware. Uninstall it from Windows Settings like any other app. Your settings stay in `%AppData%\Hilt`.
+Hilt asks for administrator rights because Windows only lets administrators talk to the laptop's firmware. Uninstall it from Windows Settings like any other app. That also removes its settings and log, which it keeps beside itself in `Program Files\Hilt\Data`.
 
 ## What it does
 
@@ -41,7 +41,21 @@ The laptop's BIOS offers a Windows interface (`RW_GMWMI`) that takes 32-byte com
 - On a computer that is not an Excalibur, it sends nothing at all.
 - If anything about the laptop is not as expected, the controls stay locked until you unlock them.
 - The first start changes nothing until you choose something.
+- It warns you if the processor is hot while both fans stand still.
 - While the window is closed, it does not ask the hardware for readings, and the NVIDIA chip can sleep.
+
+One side effect to know about: reading the sensors also raises the firmware's "software may set the fans" flag, exactly as Casper's own app and the Linux drivers do. That changes nothing by itself. If another tool has set a fixed fan speed, that speed can then stay in force, so shut the laptop down completely after using such a tool.
+
+## How it protects its administrator rights
+
+An administrator program is a target: an ordinary program that can influence it becomes an administrator too. So Hilt
+
+- is compiled to native code. The normal .NET runtime loads extra code named in the user's environment variables, before the program itself starts;
+- keeps its settings and log in Program Files, not in the user's profile, where any program can swap a file for a link;
+- loads libraries only from its own folder and System32;
+- starts with Windows only when it is installed in Program Files, through a task that only administrators can change.
+
+The build server tries these attacks on the finished setup file every time ([`smoke-test.ps1`](installer/smoke-test.ps1)). What remains: the files are not signed, and a program that already runs on your account can still stop Hilt from starting.
 
 ## What it does not do
 
@@ -51,11 +65,12 @@ The laptop's BIOS offers a Windows interface (`RW_GMWMI`) that takes 32-byte com
 
 ## Build it yourself
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), and [NSIS](https://nsis.sourceforge.io) for the setup file.
+On Windows, you need the [.NET 10 SDK](https://dotnet.microsoft.com/download), the C++ build tools of Visual Studio, and [NSIS](https://nsis.sourceforge.io) for the setup file.
 
 ```bash
 dotnet run --project tests/Hilt.Tests
-dotnet publish src/Hilt.App -c Release -r win-x64 -o dist/app
+dotnet restore src/Hilt.App
+dotnet publish src/Hilt.App -c Release -r win-x64 --no-restore -o dist/app
 makensis -DVERSION=1.0.0 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
 ```
 

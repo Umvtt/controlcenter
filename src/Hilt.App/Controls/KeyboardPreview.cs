@@ -39,7 +39,7 @@ public sealed class KeyboardPreview : Control
 
     private readonly DispatcherTimer _timer;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
-    private bool _attached;
+    private Window? _window;
 
     static KeyboardPreview()
     {
@@ -49,8 +49,28 @@ public sealed class KeyboardPreview : Control
 
     public KeyboardPreview() => _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background, (_, _) => InvalidateVisual());
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); _attached = true; UpdateTimer(); }
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { base.OnDetachedFromVisualTree(e); _attached = false; UpdateTimer(); }
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _window = TopLevel.GetTopLevel(this) as Window;
+        if (_window is not null) _window.PropertyChanged += WindowChanged;
+        UpdateTimer();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_window is not null) _window.PropertyChanged -= WindowChanged;
+        _window = null;
+        UpdateTimer();
+    }
+
+    private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == IsVisibleProperty || change.Property == Window.WindowStateProperty) UpdateTimer();
+    }
+
+    internal bool IsTicking => _timer.IsEnabled;
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -60,7 +80,7 @@ public sealed class KeyboardPreview : Control
     }
 
     private void UpdateTimer() =>
-        _timer.IsEnabled = _attached && !Paused && Lighting is { Level: not LightLevel.Off, Effect: not LightEffect.Static };
+        _timer.IsEnabled = _window is { IsVisible: true, WindowState: not WindowState.Minimized } && !Paused && Lighting is { Level: not LightLevel.Off, Effect: not LightEffect.Static };
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {

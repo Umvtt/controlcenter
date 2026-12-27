@@ -6,14 +6,16 @@ namespace Hilt.Core.Control;
 
 public enum AppTheme { System, Light, Dark }
 
+// These records use "set" and not "init": the generated reader would fill "init" properties that are missing in the
+// file with zero instead of the defaults below.
 public sealed record LightingSettings
 {
-    public LightLevel Level { get; init; } = LightLevel.High;
-    public LightEffect Effect { get; init; } = LightEffect.Static;
-    public bool OneColor { get; init; } = true;
-    public Rgb Left { get; init; } = new(0xFF, 0xB3, 0x3D);
-    public Rgb Middle { get; init; } = new(0xFF, 0xB3, 0x3D);
-    public Rgb Right { get; init; } = new(0xFF, 0xB3, 0x3D);
+    public LightLevel Level { get; set; } = LightLevel.High;
+    public LightEffect Effect { get; set; } = LightEffect.Static;
+    public bool OneColor { get; set; } = true;
+    public Rgb Left { get; set; } = new(0xFF, 0xB3, 0x3D);
+    public Rgb Middle { get; set; } = new(0xFF, 0xB3, 0x3D);
+    public Rgb Right { get; set; } = new(0xFF, 0xB3, 0x3D);
 
     public FirmwareCommand[] ToCommands()
     {
@@ -40,9 +42,9 @@ public sealed record LightingSettings
 /// <summary>What to do when the charger is plugged in or removed. Null means "leave it alone".</summary>
 public sealed record PowerRule
 {
-    public PowerMode? Mode { get; init; }
-    public int? RefreshRate { get; init; }
-    public bool LightsOff { get; init; }
+    public PowerMode? Mode { get; set; }
+    public int? RefreshRate { get; set; }
+    public bool LightsOff { get; set; }
 
     internal PowerRule Sanitized() => this with
     {
@@ -54,18 +56,18 @@ public sealed record PowerRule
 public sealed record AppSettings
 {
     /// <summary>Null until a power mode or lighting is chosen in the app, so a first start changes nothing.</summary>
-    public PowerMode? Mode { get; init; }
-    public LightingSettings? Lighting { get; init; }
+    public PowerMode? Mode { get; set; }
+    public LightingSettings? Lighting { get; set; }
 
-    public bool Automation { get; init; }
-    public PowerRule PluggedIn { get; init; } = new();
-    public PowerRule OnBattery { get; init; } = new();
+    public bool Automation { get; set; }
+    public PowerRule PluggedIn { get; set; } = new();
+    public PowerRule OnBattery { get; set; } = new();
 
-    public bool ReapplyOnStart { get; init; } = true;
-    public bool MatchWindowsPowerMode { get; init; } = true;
-    public bool KeepInTray { get; init; } = true;
-    public bool Unlocked { get; init; }
-    public AppTheme Theme { get; init; } = AppTheme.System;
+    public bool ReapplyOnStart { get; set; } = true;
+    public bool MatchWindowsPowerMode { get; set; } = true;
+    public bool KeepInTray { get; set; } = true;
+    public bool Unlocked { get; set; }
+    public AppTheme Theme { get; set; } = AppTheme.System;
 
     internal AppSettings Sanitized() => this with
     {
@@ -83,12 +85,6 @@ public sealed record AppSettings
 /// </summary>
 public sealed class SettingsStore
 {
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter(), new RgbConverter() },
-    };
-
     private readonly string _path;
     private readonly Lock _gate = new();
 
@@ -104,7 +100,7 @@ public sealed class SettingsStore
         if (!File.Exists(path)) return;
         try
         {
-            Current = (JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new AppSettings()).Sanitized();
+            Current = (JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.AppSettings) ?? new AppSettings()).Sanitized();
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -123,19 +119,24 @@ public sealed class SettingsStore
             Current = next;
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var temporary = _path + ".new";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(next, Json));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(next, SettingsJson.Default.AppSettings));
             File.Move(temporary, _path, overwrite: true);
             return next;
         }
     }
+}
 
-    private sealed class RgbConverter : JsonConverter<Rgb>
-    {
-        public override Rgb Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
-            reader.TokenType == JsonTokenType.String && Rgb.TryParse(reader.GetString(), out var color)
-                ? color : throw new JsonException("Expected a color such as #FFB33D.");
+/// <summary>Generated while building, because a natively compiled program cannot work out its types while running.</summary>
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true, Converters = [typeof(RgbConverter)])]
+[JsonSerializable(typeof(AppSettings))]
+internal sealed partial class SettingsJson : JsonSerializerContext;
 
-        public override void Write(Utf8JsonWriter writer, Rgb value, JsonSerializerOptions options) =>
-            writer.WriteStringValue(value.ToString());
-    }
+internal sealed class RgbConverter : JsonConverter<Rgb>
+{
+    public override Rgb Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String && Rgb.TryParse(reader.GetString(), out var color)
+            ? color : throw new JsonException("Expected a color such as #FFB33D.");
+
+    public override void Write(Utf8JsonWriter writer, Rgb value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
 }

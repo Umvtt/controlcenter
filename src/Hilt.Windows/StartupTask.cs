@@ -8,6 +8,7 @@ namespace Hilt.Windows;
 /// <summary>
 /// Starts Hilt at sign-in through Task Scheduler, the only way to start an administrator app without a prompt.
 /// Only offered from Program Files: a file that any program could replace must not start with administrator rights.
+/// For the same reason only administrators may change the task.
 /// </summary>
 internal static class StartupTask
 {
@@ -36,7 +37,9 @@ internal static class StartupTask
         if (!IsProtectedLocation(Environment.ProcessPath))
             throw new InvalidOperationException("Hilt has to be installed in Program Files to start with Windows.");
 
-        var file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        // Beside the program, and never in the temporary folder: there, any program could swap the file before Task
+        // Scheduler reads it, and so have its own command started as administrator.
+        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "startup-task.xml");
         try
         {
             File.WriteAllText(file, Describe(Environment.ProcessPath!, WindowsIdentity.GetCurrent().User!.Value), Encoding.Unicode);
@@ -53,6 +56,7 @@ internal static class StartupTask
     internal static string Describe(string path, string userSid) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+          <RegistrationInfo><SecurityDescriptor>D:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;{userSid})</SecurityDescriptor></RegistrationInfo>
           <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{userSid}</UserId><Delay>PT5S</Delay></LogonTrigger></Triggers>
           <Principals><Principal id="Author"><UserId>{userSid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
           <Settings>

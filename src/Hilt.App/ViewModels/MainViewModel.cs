@@ -17,6 +17,7 @@ public sealed class MainViewModel : Observable
     private bool _isVisible;
     private BatteryReading? _battery;
     private DisplayState? _display;
+    private bool _displayIsOld = true;
     private int _round;
 
     public MainViewModel(AppServices services, Action<AppTheme> applyTheme)
@@ -41,7 +42,11 @@ public sealed class MainViewModel : Observable
         DismissProblem = new Command(() => Problem = null);
         OpenSystemCheck = new Command(() => Page = Page.SystemCheck);
 
-        _laptop.Changed += () => Dispatcher.UIThread.Post(ShowState);
+        _laptop.Changed += () =>
+        {
+            _displayIsOld = true; // The refresh rate may be what changed.
+            Dispatcher.UIThread.Post(ShowState);
+        };
         _laptop.Problem += message => Dispatcher.UIThread.Post(() => ShowProblem(message));
     }
 
@@ -133,6 +138,8 @@ public sealed class MainViewModel : Observable
     private async Task ReadAsync()
     {
         var round = _round++;
+        var readDisplay = round % 3 == 0 || _displayIsOld;
+        _displayIsOld = false;
         var status = await _laptop.ReadStatusAsync();
         var (system, gpu, display) = await Task.Run(() =>
         {
@@ -143,10 +150,15 @@ public sealed class MainViewModel : Observable
             GpuReading? graphics = null;
             if (reading.OnBattery) _system.ReleaseGpu();
             else graphics = _system.ReadGpu();
-            if (round % 3 == 0) _display = _system.GetDisplay();
+            if (readDisplay) _display = _system.GetDisplay();
             return (reading, graphics, _display);
         });
-        if (!_isVisible) return;
+        if (!_isVisible)
+        {
+            // The window was closed while this was reading, possibly after the graphics chip had been let go.
+            await Task.Run(_system.ReleaseGpu);
+            return;
+        }
         Overview.ShowReadings(status, system, gpu, _battery);
         Overview.ShowDisplay(display);
         Automation.ShowDisplay(display);

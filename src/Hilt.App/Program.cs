@@ -11,20 +11,18 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (OperatingSystem.IsWindows()) WindowsSystem.RestrictLibraries();
         var demo = args.Contains("--demo") || !OperatingSystem.IsWindows();
-        var folder = demo ? Path.Combine(Path.GetTempPath(), "Hilt-demo") : null;
-        var log = new Log(Path.Combine(folder ?? AppFolder(Environment.SpecialFolder.LocalApplicationData), "hilt.log"));
+        var folder = DataFolder(demo);
+        var log = new Log(Path.Combine(folder, "hilt.log"));
         AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Write($"Crash: {e.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, e) => log.Write($"Background error: {e.Exception}");
 
         using var instance = new SingleInstance();
         if (args.Contains("--quit"))
-        {
-            instance.AskToQuit();
-            return 0;
-        }
+            return instance.AskToQuit() ? 0 : 1;
 
-        var store = new SettingsStore(Path.Combine(folder ?? AppFolder(Environment.SpecialFolder.ApplicationData), "settings.json"));
+        var store = new SettingsStore(Path.Combine(folder, "settings.json"));
         var system = demo ? new SimulatedSystem() : CreateWindowsSystem();
 
         // "--check report.txt" runs the read-only checks without a window.
@@ -38,6 +36,7 @@ public static class Program
 
         if (!instance.IsFirst)
         {
+            if (OperatingSystem.IsWindows()) WindowsSystem.AllowOtherToFront();
             instance.AskToShow();
             return 0;
         }
@@ -54,7 +53,18 @@ public static class Program
     private static ISystem CreateWindowsSystem() =>
         OperatingSystem.IsWindows() ? new WindowsSystem() : throw new PlatformNotSupportedException();
 
-    private static string AppFolder(Environment.SpecialFolder folder) => Path.Combine(Environment.GetFolderPath(folder), "Hilt");
+    /// <summary>
+    /// Settings and log. The installed app keeps them beside itself in Program Files, where only administrators can
+    /// write. In the usual folder inside the user's profile, any program could plant a link in place of a file and so
+    /// trick Hilt, which is an administrator, into overwriting a file of Windows.
+    /// </summary>
+    private static string DataFolder(bool demo)
+    {
+        var folder = OperatingSystem.IsWindows() && WindowsSystem.IsInstalled
+            ? Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "Data")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hilt");
+        return demo ? Path.Combine(folder, "Demo") : folder;
+    }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect();
 }

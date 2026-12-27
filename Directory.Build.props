@@ -9,6 +9,9 @@
     <Version>1.0.0</Version>
     <Product>Hilt</Product>
     <Deterministic>true</Deterministic>
+    <!-- The lock files hold a fingerprint of every package, for every system Hilt is built on. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(GITHUB_ACTIONS)' == 'true'">true</RestoreLockedMode>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
   </PropertyGroup>
 </Project>

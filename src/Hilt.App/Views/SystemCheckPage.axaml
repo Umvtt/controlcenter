@@ -42,7 +42,7 @@
           <TextBlock Grid.Row="2" Text="Set the power mode"/><TextBlock Grid.Row="2" Grid.Column="1" Classes="soft" Text="When you pick one, or after starting up, waking or changing the charger."/>
           <TextBlock Grid.Row="3" Text="Set the keyboard lights"/><TextBlock Grid.Row="3" Grid.Column="1" Classes="soft" Text="At the same moments."/>
         </Grid>
-        <TextBlock Classes="soft" Text="Nothing else is possible: these four commands are the only ones built into the app. It cannot stop the fans, change the BIOS or switch graphics chips."/>
+        <TextBlock Classes="soft" Text="Nothing else is possible: these four commands are the only ones built into the app. It has no command to set a fan speed, change the BIOS or switch graphics chips. If you used another tool to fix a fan speed, shut the laptop down completely before using Hilt."/>
       </StackPanel>
     </Border>
   </StackPanel>
