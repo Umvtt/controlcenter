@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <Product>Hilt</Product>
     <Deterministic>true</Deterministic>
     <!-- The lock files hold a fingerprint of every package, for every system Hilt is built on. -->

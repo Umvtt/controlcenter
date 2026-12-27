@@ -22,7 +22,7 @@ public sealed class KeyboardViewModel : Observable
         _laptop = laptop;
         _run = run;
         Lighting = laptop.Settings.Lighting ?? new();
-        _hasChosen = laptop.Settings.Lighting is not null;
+        _hasChosen = laptop.Settings is { Lighting: not null, ReapplyOnStart: true };
         Levels = new(level => Change(l => l with { Level = level }),
             (LightLevel.Off, "Off", ""), (LightLevel.Low, "Low", ""), (LightLevel.High, "High", ""));
         Effects = new(effect => Change(l => l with { Effect = effect }),
@@ -39,7 +39,7 @@ public sealed class KeyboardViewModel : Observable
 
     public LightingSettings Lighting { get; private set; }
 
-    /// <summary>Unlit until something was chosen here, because the app cannot read the current colors.</summary>
+    /// <summary>Unlit until something was chosen or restored, because the app cannot read the current colors.</summary>
     public LightingSettings? Preview => _hasChosen ? Lighting : null;
     public bool ShowHint => CanSetLighting && !_hasChosen;
     public ChoiceGroup<LightLevel> Levels { get; }
@@ -115,7 +115,11 @@ public sealed class KeyboardViewModel : Observable
     public void ShowState()
     {
         // While a change is on its way, the interface is ahead of the saved settings.
-        if (!_sending && _laptop.Settings.Lighting is { } saved) Lighting = saved;
+        if (!_sending && _laptop.Settings.Lighting is { } saved)
+        {
+            Lighting = saved;
+            _hasChosen |= _laptop.LightsAreSet;
+        }
         ShowOnly();
     }
 

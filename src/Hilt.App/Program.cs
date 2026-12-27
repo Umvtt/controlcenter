@@ -11,12 +11,19 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (OperatingSystem.IsWindows()) WindowsSystem.RestrictLibraries();
+        var clean = true;
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsSystem.RestrictLibraries();
+            clean = CleanEnvironment.Apply();
+        }
         var demo = args.Contains("--demo") || !OperatingSystem.IsWindows();
         var folder = DataFolder(demo);
         var log = new Log(Path.Combine(folder, "hilt.log"));
         AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Write($"Crash: {e.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, e) => log.Write($"Background error: {e.Exception}");
+
+        if (!clean) log.Write("Could not read the computer's own environment variables.");
 
         using var instance = new SingleInstance(NamePrefix(log));
         if (args.Contains("--quit"))
@@ -46,7 +53,6 @@ public static class Program
         log.Write($"Hilt {Report.Version} started{(demo ? " in demo mode" : "")}.");
         using var controller = new LaptopController(system, store, log.Write);
         App.Services = new AppServices(controller, system, log, instance, StartHidden: args.Contains("--tray"), demo);
-        if (store.LoadProblem is { } problem) log.Write(problem);
         var code = BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
         log.Write("Hilt closed.");
         return code;

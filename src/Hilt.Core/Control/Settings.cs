@@ -87,7 +87,7 @@ public sealed class SettingsStore
 {
     private readonly string _path;
     private readonly Lock _gate = new();
-    private bool _unsaved;
+    private bool _unsaved, _setAside = true;
 
     public AppSettings Current { get; private set; }
 
@@ -101,14 +101,33 @@ public sealed class SettingsStore
         if (!File.Exists(path)) return;
         try
         {
-            Current = (JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.AppSettings) ?? new AppSettings()).Sanitized();
+            Current = (JsonSerializer.Deserialize(ReadPatiently(path), SettingsJson.Default.AppSettings) ?? new AppSettings()).Sanitized();
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
             LoadProblem = "Your saved settings could not be read, so Hilt started with defaults.";
-            try { File.Copy(path, path + ".unreadable", overwrite: true); }
-            catch (Exception copy) when (copy is IOException or UnauthorizedAccessException) { }
+            SetAside();
         }
+    }
+
+    /// <summary>A virus scanner or backup may be using the file at this very moment.</summary>
+    private static string ReadPatiently(string path)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return File.ReadAllText(path); }
+            catch (IOException) when (attempt < 10) { Thread.Sleep(100); }
+        }
+    }
+
+    private void SetAside()
+    {
+        try
+        {
+            File.Copy(_path, _path + ".unreadable", overwrite: true);
+            _setAside = true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _setAside = false; }
     }
 
     public AppSettings Update(Func<AppSettings, AppSettings> change)
@@ -121,8 +140,13 @@ public sealed class SettingsStore
             Current = next;
             _unsaved = true;
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            if (!_setAside) SetAside(); // It could not even be copied when Hilt started, and is about to be replaced.
             var temporary = _path + ".new";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(next, SettingsJson.Default.AppSettings));
+            using (var file = File.Create(temporary))
+            {
+                file.Write(JsonSerializer.SerializeToUtf8Bytes(next, SettingsJson.Default.AppSettings));
+                file.Flush(flushToDisk: true); // Otherwise a power cut could leave the new name with nothing in it.
+            }
             File.Move(temporary, _path, overwrite: true);
             _unsaved = false;
             return next;

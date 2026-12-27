@@ -45,6 +45,8 @@ public sealed class SimulatedSystem : ISystem
     public void ReleaseGpu() => GpuInUse = false;
     public void OpenFolder(string path) { }
 
+    public bool ScreenOff { get; set; }
+    DisplayState? ISystem.GetDisplay() => ScreenOff ? null : GetDisplay();
     public DisplayState GetDisplay() { DisplayReads++; return _display; }
     public void SetRefreshRate(int hertz) => _display = _display with { RefreshRate = hertz };
     public Action? BeforeWindowsPowerMode { get; set; }

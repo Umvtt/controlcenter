@@ -14,7 +14,11 @@ public interface IFirmwareTransport : IDisposable
     void Reset();
 }
 
-public sealed class FirmwareException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class FirmwareException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>Hilt stopped waiting, but the command may take effect later.</summary>
+    public bool MayStillArrive { get; init; }
+}
 
 /// <summary>
 /// Serialises all firmware traffic on one background thread. The firmware has a single shared buffer, so a write
@@ -86,7 +90,7 @@ public sealed class FirmwareChannel : IDisposable
             {
                 // Windows may still deliver this command. Sending it again would only pile up more of them.
                 _transport.Reset();
-                throw new FirmwareException($"Could not {name}: {e.Message.Trim()}", e);
+                throw new FirmwareException($"Could not {name}: {e.Message.Trim()}", e) { MayStillArrive = true };
             }
             catch (Exception e) when (e is not (OutOfMemoryException or FirmwareException))
             {
@@ -133,7 +137,7 @@ public sealed class FirmwareChannel : IDisposable
                 abandoned = true;
                 if (!finished) _late++;
             }
-            throw new FirmwareException("The firmware did not answer in time.");
+            throw new FirmwareException("The firmware did not answer in time.") { MayStillArrive = true };
         }
     }
 

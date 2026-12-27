@@ -30,7 +30,8 @@ public sealed class SystemCheckViewModel : Observable
         c.Outcome switch { CheckOutcome.Pass => "Passed", CheckOutcome.Warning => "Needs attention", _ => "Failed" }))];
 
     public string Summary => _laptop.Support.Checks.Count == 0 ? "Checking your laptop…"
-        : !_laptop.Support.Monitoring ? "Hilt cannot control this computer, so it sends nothing to it."
+        : !_laptop.IsExcalibur ? "Hilt cannot control this computer, so it sends nothing to it."
+        : !_laptop.Support.Monitoring ? "The laptop's firmware does not answer. Hilt keeps trying by itself."
         : _laptop.NeedsUnlock ? "Some controls are locked because this exact setup has not been confirmed."
         : !_laptop.CanSetPower ? "Lighting and sensors work here. Power modes stay off."
         : "Everything Hilt needs is working.";
@@ -57,7 +58,7 @@ public sealed class SystemCheckViewModel : Observable
         if (_busy) return;
         _busy = true;
         Raise(nameof(IsIdle));
-        await _run(_laptop.CheckAsync);
+        await _run(_laptop.CheckAgainAsync);
         _busy = false;
         RaiseAll();
     }

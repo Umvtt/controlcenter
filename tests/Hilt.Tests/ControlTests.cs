@@ -111,6 +111,29 @@ public sealed class SettingsTests : IDisposable
         Assert.False(File.Exists(File1 + ".new"));
     }
 
+    [Fact]
+    public void A_file_in_use_for_a_moment_is_read_a_moment_later()
+    {
+        new SettingsStore(File1).Update(s => s with { Theme = AppTheme.Dark });
+        var held = new FileStream(File1, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var release = new Timer(_ => held.Dispose(), null, 250, Timeout.Infinite);
+        var store = new SettingsStore(File1);
+        Assert.Equal(AppTheme.Dark, store.Current.Theme);
+        Assert.Null(store.LoadProblem);
+    }
+
+    [Fact]
+    public void A_file_in_use_for_long_is_set_aside_before_it_is_replaced()
+    {
+        new SettingsStore(File1).Update(s => s with { Theme = AppTheme.Dark });
+        var before = File.ReadAllText(File1);
+        SettingsStore store;
+        using (new FileStream(File1, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) store = new SettingsStore(File1);
+        Assert.NotNull(store.LoadProblem);
+        store.Update(s => s with { KeepInTray = false });
+        Assert.Equal(before, File.ReadAllText(File1 + ".unreadable"));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{ \"Mode\": ")]
@@ -188,11 +211,11 @@ public sealed class ControllerTests : IDisposable
         Directory.Delete(_folder, true);
     }
 
-    private LaptopController Create(SimulatedSystem? system = null, Func<AppSettings, AppSettings>? settings = null)
+    private LaptopController Create(SimulatedSystem? system = null, Func<AppSettings, AppSettings>? settings = null, TimeSpan wakeDelay = default)
     {
         var store = new SettingsStore(Path.Combine(_folder, "settings.json"));
         if (settings is not null) store.Update(settings);
-        var laptop = new LaptopController(system ?? _system, store, _ => { }, FirmwareChannelTests.Fast, TimeSpan.Zero);
+        var laptop = new LaptopController(system ?? _system, store, _ => { }, FirmwareChannelTests.Fast, wakeDelay);
         laptop.Problem += _problems.Add;
         _open.Add(laptop);
         return laptop;
@@ -507,6 +530,270 @@ public sealed class ControllerTests : IDisposable
         for (var i = 0; i < 20; i++) await laptop.ReadStatusAsync();
         Assert.Equal(warns ? 1 : 0, _problems.Count);
         Assert.Empty(Writes());
+    }
+
+    [Fact]
+    public async Task Brightness_keys_count_while_the_window_is_hidden()
+    {
+        // Nobody asks for readings here, just as when Hilt is in the tray.
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetLightingAsync(new() { Level = LightLevel.High });
+        await Tick(laptop, 10);
+        _system.Firmware.AlterReply = r => { r[20] = 1; return r; };
+        await Tick(laptop, 10);
+        await Tick(laptop, 1, seconds: 3600);
+        Assert.Equal(LightLevel.Low, laptop.Settings.Lighting!.Level);
+        Assert.EndsWith("3DB3FF11", Writes()[^1]); // Low, in the chosen color.
+    }
+
+    [Fact]
+    public async Task Hidden_and_without_chosen_lights_the_firmware_is_left_alone()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        var sent = _system.Firmware.Sent.Count;
+        await Tick(laptop, 100);
+        Assert.Equal(sent, _system.Firmware.Sent.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_again_also_restores_the_choices(bool rule)
+    {
+        _system.Firmware.BeforeSend = _ => throw new InvalidOperationException("not ready");
+        var laptop = Create(settings: s => s with { Mode = PowerMode.Gaming, Automation = rule, PluggedIn = new() { Mode = PowerMode.Office } });
+        await laptop.StartAsync();
+        _system.Firmware.BeforeSend = null;
+        await laptop.CheckAgainAsync();
+        Assert.Equal([rule ? Office : Gaming], Writes());
+    }
+
+    [Fact]
+    public async Task Choices_that_fail_at_the_start_are_tried_again()
+    {
+        FailWrites(6);
+        var laptop = Create(settings: s => s with { Mode = PowerMode.Office, Lighting = new() });
+        await laptop.StartAsync();
+        await Tick(laptop, 20);
+        Assert.Equal(PowerMode.Office, laptop.AppliedMode);
+        Assert.Equal(2, Writes().Count);
+        Assert.Empty(_problems);
+    }
+
+    [Fact]
+    public async Task Choices_that_fail_after_sleep_are_tried_again()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        FailWrites(3);
+        await Tick(laptop, 1, seconds: 3600);
+        await Tick(laptop, 20);
+        Assert.Equal([Office, Office], Writes());
+    }
+
+    [Fact]
+    public async Task A_mode_that_times_out_after_sleep_is_tried_again()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        var slow = 1;
+        _system.Firmware.BeforeSend = c => { if (c.IsWrite && slow-- > 0) throw new TimeoutException("Windows did not answer in time."); };
+        await Tick(laptop, 1, seconds: 3600);
+        await Tick(laptop, 10);
+        Assert.Equal([Office, Office], Writes());
+        Assert.Equal(PowerMode.Office, laptop.AppliedMode);
+    }
+
+    [Fact]
+    public async Task Choosing_lights_does_not_cancel_a_mode_that_is_tried_again()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        using var hold = new ManualResetEventSlim();
+        using var busy = new ManualResetEventSlim();
+        var failures = 3;
+        _system.Firmware.BeforeSend = c =>
+        {
+            if (!c.IsWrite || failures-- <= 0) return;
+            busy.Set();
+            hold.Wait(TimeSpan.FromSeconds(5));
+            throw new InvalidOperationException("busy");
+        };
+        var tick = Tick(laptop, 1, seconds: 3600);
+        busy.Wait(TestContext.Current.CancellationToken);
+        var lights = laptop.SetLightingAsync(new());
+        hold.Set();
+        await Task.WhenAll(tick, lights);
+        await Tick(laptop, 10);
+        Assert.Equal(2, Writes().Count(w => w == Office));
+    }
+
+    [Fact]
+    public async Task A_rule_that_fails_is_tried_again()
+    {
+        var laptop = Create(settings: s => s with { Automation = true, OnBattery = new() { Mode = PowerMode.Office } });
+        await laptop.StartAsync();
+        FailWrites(3);
+        _system.OnBattery = true;
+        await Tick(laptop, 20);
+        Assert.Equal([Office], Writes());
+    }
+
+    [Fact]
+    public async Task Firmware_that_keeps_refusing_is_reported_once_and_left_alone()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        FailWrites(int.MaxValue);
+        await Tick(laptop, 1, seconds: 3600);
+        await Tick(laptop, 100);
+        Assert.Single(_problems);
+        Assert.Null(laptop.AppliedMode); // Nobody knows now, so none is shown as active and each can be clicked.
+    }
+
+    /// <summary>Makes the next writes fail. Hilt itself tries each three times in a row.</summary>
+    private void FailWrites(int count) =>
+        _system.Firmware.BeforeSend = c => { if (c.IsWrite && count-- > 0) throw new InvalidOperationException("busy"); };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_is_chosen_right_after_waking_up_stays(bool unpluggedMeanwhile)
+    {
+        var laptop = Create(settings: s => s with { Automation = true, OnBattery = new() { Mode = PowerMode.Office, RefreshRate = 60, LightsOff = true } }, wakeDelay: TimeSpan.FromMilliseconds(400));
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.HighPerformance);
+        _system.OnBattery = unpluggedMeanwhile;
+        var tick = Tick(laptop, 1, seconds: 3600);
+        await laptop.SetModeAsync(PowerMode.Gaming);
+        await laptop.SetLightingAsync(new() { Left = new(1, 2, 3) });
+        await laptop.SetRefreshRateAsync(165);
+        await tick;
+        Assert.Equal((PowerMode.Gaming, 165, false), (laptop.AppliedMode, _system.GetDisplay().RefreshRate, laptop.LightsPaused));
+        Assert.Equal(1, _system.Firmware.Mode);
+        Assert.NotEqual(LightsOff, Writes()[^1]);
+    }
+
+    [Fact]
+    public async Task What_is_chosen_right_after_unplugging_stays()
+    {
+        var laptop = Create(settings: s => s with { Automation = true, OnBattery = new() { Mode = PowerMode.Office, RefreshRate = 60, LightsOff = true } });
+        await laptop.StartAsync();
+        await Tick(laptop, 2);
+        _system.OnBattery = true;
+        await laptop.SetModeAsync(PowerMode.Gaming); // Before Hilt has even noticed the charger.
+        await Tick(laptop, 1);
+        await laptop.SetLightingAsync(new() { Left = new(1, 2, 3) });
+        await Tick(laptop, 3);
+        Assert.Equal((PowerMode.Gaming, 60, false), (laptop.AppliedMode, _system.GetDisplay().RefreshRate, laptop.LightsPaused));
+
+        // The next change of the charger counts again.
+        _system.OnBattery = false;
+        await Tick(laptop, 2);
+        _system.OnBattery = true;
+        await Tick(laptop, 2);
+        Assert.Equal((PowerMode.Office, true), (laptop.AppliedMode, laptop.LightsPaused));
+    }
+
+    [Fact]
+    public async Task A_mode_on_its_way_while_waking_up_stays()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        using var hold = new ManualResetEventSlim();
+        using var busy = new ManualResetEventSlim();
+        _system.Firmware.BeforeSend = c => { if (c.IsWrite) { busy.Set(); hold.Wait(TimeSpan.FromSeconds(5)); } };
+        var mode = Task.Run(() => laptop.SetModeAsync(PowerMode.Gaming), TestContext.Current.CancellationToken);
+        busy.Wait(TestContext.Current.CancellationToken);
+        var tick = Tick(laptop, 1, seconds: 3600);
+        hold.Set();
+        await Task.WhenAll(mode, tick);
+        Assert.Equal((PowerMode.Gaming, (byte)1), (laptop.AppliedMode, _system.Firmware.Mode));
+    }
+
+    [Fact]
+    public async Task Switching_automation_on_and_quickly_off_leaves_the_lights_on()
+    {
+        _system.OnBattery = true;
+        var laptop = Create(settings: s => s with { Lighting = new() });
+        await laptop.StartAsync();
+        PowerRule plugged = new(), battery = new() { Mode = PowerMode.Office, LightsOff = true };
+        using var hold = new ManualResetEventSlim();
+        using var busy = new ManualResetEventSlim();
+        _system.BeforeWindowsPowerMode = () => { busy.Set(); hold.Wait(TimeSpan.FromSeconds(5)); };
+        var on = Task.Run(() => laptop.SetAutomationAsync(true, plugged, battery), TestContext.Current.CancellationToken);
+        busy.Wait(TestContext.Current.CancellationToken);
+        var off = laptop.SetAutomationAsync(false, plugged, battery);
+        hold.Set();
+        await Task.WhenAll(on, off);
+        Assert.False(laptop.LightsPaused);
+        Assert.NotEqual(LightsOff, Writes()[^1]);
+    }
+
+    [Fact]
+    public async Task Waking_up_leaves_the_power_mode_of_Windows_alone()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        _system.SetWindowsPowerMode(PowerMode.HighPerformance); // By hand, in Windows Settings.
+        await Tick(laptop, 1, seconds: 3600);
+        Assert.Equal(2, Writes().Count);
+        Assert.Equal(PowerMode.HighPerformance, _system.WindowsPowerMode);
+    }
+
+    [Fact]
+    public async Task A_refresh_rate_waits_for_the_screen_to_come_back()
+    {
+        var laptop = Create(settings: s => s with { Automation = true, OnBattery = new() { RefreshRate = 60 } });
+        await laptop.StartAsync();
+        (_system.ScreenOff, _system.OnBattery) = (true, true);
+        await Tick(laptop, 30);
+        _system.ScreenOff = false;
+        await Tick(laptop, 10);
+        Assert.Equal(60, _system.GetDisplay().RefreshRate);
+        Assert.Empty(_problems);
+    }
+
+    [Fact]
+    public async Task A_charger_change_while_the_firmware_is_away_is_caught_up()
+    {
+        var laptop = Create(settings: s => s with { Automation = true, OnBattery = new() { Mode = PowerMode.Office } });
+        await laptop.StartAsync();
+        _system.Firmware.BeforeSend = _ => throw new InvalidOperationException("busy");
+        await laptop.CheckAsync();
+        _system.OnBattery = true;
+        await Tick(laptop, 2);
+        _system.Firmware.BeforeSend = null;
+        await Tick(laptop, 20);
+        Assert.Equal([Office], Writes());
+    }
+
+    [Fact]
+    public async Task A_mode_that_timed_out_is_not_shown_as_the_old_one()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        _system.Firmware.BeforeSend = _ => throw new TimeoutException("Windows did not answer in time.");
+        await laptop.SetModeAsync(PowerMode.Gaming);
+        Assert.Null(laptop.AppliedMode); // It may still arrive.
+        Assert.Equal(PowerMode.Office, laptop.Settings.Mode);
+    }
+
+    [Fact]
+    public async Task Settings_that_could_not_be_read_are_reported()
+    {
+        File.WriteAllText(Path.Combine(_folder, "settings.json"), "damaged");
+        await Create().StartAsync();
+        Assert.Contains("settings", Assert.Single(_problems));
     }
 
     /// <summary>Everything at once from many threads, on firmware that fails a third of the time.</summary>

@@ -7,6 +7,8 @@ namespace Hilt.Core.Control;
 /// <summary>
 /// Owns the laptop's state: checks what is allowed, applies choices, remembers them, and reacts to the charger and
 /// to waking up. The interface only talks to this class.
+/// What a start, a rule or waking up calls for is first noted as owed and then sent. That way it waits while the
+/// firmware or the screen is away, is tried again when it fails, and is dropped as soon as the owner chooses something.
 /// </summary>
 public sealed class LaptopController : IDisposable
 {
@@ -22,12 +24,29 @@ public sealed class LaptopController : IDisposable
     private TimeSpan _retryDelay = TimeSpan.FromSeconds(5);
     private int _versionRetries;
     private string? _lastReadError;
-    private bool _powerRestored, _lightsRestored, _rateRestored;
+    private DateTimeOffset _lastStatus;
     private int _hotWithoutFans;
     private int _lightWrites;
     private int _lightsWaiting;
     private bool _levelIsReported;
     private LightingSettings? _changedByKeys;
+
+    [Flags] private enum Part { None = 0, Mode = 1, Lights = 2, Rate = 4 }
+
+    /// <param name="Mode">Null for whichever mode is in force when its turn comes.</param>
+    /// <param name="AlsoWindows">Waking up does not change the power mode of Windows, so there is nothing to set again there.</param>
+    private sealed record OwedMode(PowerMode? Mode, bool AlsoWindows = true);
+
+    private const int MaxTries = 4;
+    private static readonly TimeSpan RetryOwed = TimeSpan.FromSeconds(6), KeyCheck = TimeSpan.FromSeconds(10);
+    private readonly Lock _state = new(); // For everything below.
+    private readonly Dictionary<Part, int> _tries = [];
+    private OwedMode? _owedMode;
+    private int? _owedRate;
+    private bool _owedLights, _lightsOff;
+    private Part _chosenEarly; // Chosen by hand after the charger changed, but before its rule was applied.
+    private Part _chosenMeanwhile; // Chosen by hand while something owed for the same part was being sent.
+    private DateTimeOffset _nextTry;
 
     public MachineIdentity Machine { get; }
     public Support Support { get; private set; } = Support.Unknown;
@@ -37,7 +56,10 @@ public sealed class LaptopController : IDisposable
     public PowerMode? AppliedMode { get; private set; }
 
     /// <summary>True while the lights are off because of the "on battery" rule.</summary>
-    public bool LightsPaused { get; private set; }
+    public bool LightsPaused => _lightsOff && CanSetLighting;
+
+    /// <summary>Whether the lights were set since the start, so that the laptop shows what the settings say.</summary>
+    public bool LightsAreSet => Volatile.Read(ref _lightWrites) > 0;
 
     public AppSettings Settings => _store.Current;
 
@@ -63,15 +85,41 @@ public sealed class LaptopController : IDisposable
     public bool CanSetLighting => IsAllowed(Support.Lighting);
     public bool NeedsUnlock => !Settings.Unlocked && (Support.Power == Access.NeedsConsent || Support.Lighting == Access.NeedsConsent);
 
+    /// <summary>Any other computer is never contacted.</summary>
+    public bool IsExcalibur => _isExcalibur;
+
     private bool IsAllowed(Access access) => access == Access.Allowed || (access == Access.NeedsConsent && Settings.Unlocked);
 
     /// <summary>Runs the read-only checks, then puts back what was chosen last time.</summary>
     public async Task StartAsync()
     {
+        if (_store.LoadProblem is { } problem) Report(problem);
         await CheckAsync().ConfigureAwait(false);
         _watcher.Tick(_system.IsOnBattery(), PowerWatcher.Now, _system.TimeAsleep());
         _nextRetry = PowerWatcher.Now + _retryDelay;
-        await RestoreChoicesAsync().ConfigureAwait(false);
+        lock (_state)
+        {
+            if (Settings.ReapplyOnStart)
+            {
+                if (Settings.Mode is { } mode) _owedMode = new(mode);
+                _owedLights = Settings.Lighting is not null;
+            }
+            // Something may have been chosen by hand during the check.
+            Owe(CurrentRule(), except: _chosenEarly);
+            if (_chosenEarly.HasFlag(Part.Mode)) _owedMode = null;
+            if (_chosenEarly.HasFlag(Part.Lights)) _owedLights = false;
+            _chosenEarly = Part.None;
+        }
+        await PayAsync(PowerWatcher.Now).ConfigureAwait(false);
+        Changed?.Invoke();
+    }
+
+    /// <summary>For the owner: checks again, and then catches up on everything that could not be set until now.</summary>
+    public async Task CheckAgainAsync()
+    {
+        await CheckAsync().ConfigureAwait(false);
+        await PayAsync(PowerWatcher.Now).ConfigureAwait(false);
+        Changed?.Invoke();
     }
 
     public async Task CheckAsync()
@@ -107,6 +155,7 @@ public sealed class LaptopController : IDisposable
         if (!Support.Monitoring) return null;
         try
         {
+            _lastStatus = PowerWatcher.Now;
             var writes = Volatile.Read(ref _lightWrites);
             var status = await _firmware.ReadStatusAsync().ConfigureAwait(false);
             if (writes == Volatile.Read(ref _lightWrites)) FollowKeyboardKeys(status);
@@ -146,7 +195,7 @@ public sealed class LaptopController : IDisposable
     /// </summary>
     private void FollowKeyboardKeys(StatusReading status)
     {
-        if (LightsPaused || Volatile.Read(ref _lightsWaiting) > 0 || status.KeyboardLevel is not { } reported || Settings.Lighting is not { } lighting) return;
+        if (_lightsOff || _owedLights || Volatile.Read(ref _lightsWaiting) > 0 || status.KeyboardLevel is not { } reported || Settings.Lighting is not { } lighting) return;
         if (reported == lighting.Level)
         {
             if (reported != LightLevel.Off && Volatile.Read(ref _lightWrites) > 0) _levelIsReported = true;
@@ -159,7 +208,8 @@ public sealed class LaptopController : IDisposable
 
     public async Task SetModeAsync(PowerMode mode)
     {
-        if (await RunAsync(() => ApplyModeAsync(mode)).ConfigureAwait(false)) Save(s => s with { Mode = mode });
+        Choose(Part.Mode);
+        if (await RunAsync(() => ApplyModeAsync(mode, Settings.MatchWindowsPowerMode)).ConfigureAwait(false)) Save(s => s with { Mode = mode });
         Changed?.Invoke();
     }
 
@@ -172,7 +222,7 @@ public sealed class LaptopController : IDisposable
             // Saved first: while a color is being dragged, the newest choice is what must survive.
             Volatile.Write(ref _changedByKeys, null);
             Save(s => s with { Lighting = lighting });
-            LightsPaused = false;
+            Choose(Part.Lights);
             await RunAsync(() => ApplyLightingAsync(lighting)).ConfigureAwait(false);
         }
         finally { Interlocked.Decrement(ref _lightsWaiting); }
@@ -181,16 +231,37 @@ public sealed class LaptopController : IDisposable
 
     public async Task SetRefreshRateAsync(int hertz)
     {
+        Choose(Part.Rate);
         await RunAsync(() => ApplyRefreshRateAsync(hertz)).ConfigureAwait(false);
         Changed?.Invoke();
+    }
+
+    /// <summary>A choice made by hand is newer than anything owed for the same part.</summary>
+    private void Choose(Part part)
+    {
+        lock (_state)
+        {
+            _chosenMeanwhile |= part;
+            if (part == Part.Mode) _owedMode = null;
+            if (part == Part.Lights) _owedLights = _lightsOff = false;
+            if (part == Part.Rate) _owedRate = null;
+            if (_system.IsOnBattery() != _watcher.OnBattery) _chosenEarly |= part;
+        }
     }
 
     /// <summary>Saves automation rules. What was just edited takes effect right away if it is for the current power source.</summary>
     public async Task SetAutomationAsync(bool enabled, PowerRule pluggedIn, PowerRule onBattery)
     {
-        var before = CurrentRule();
-        Save(s => s with { Automation = enabled, PluggedIn = pluggedIn, OnBattery = onBattery });
-        await ApplyRuleAsync(before).ConfigureAwait(false);
+        lock (_state)
+        {
+            var before = CurrentRule();
+            Save(s => s with { Automation = enabled, PluggedIn = pluggedIn, OnBattery = onBattery });
+            var rule = CurrentRule();
+            if (before?.Mode is { } mode && mode != rule?.Mode && _owedMode?.Mode == mode) _owedMode = null;
+            if (before?.RefreshRate is { } hertz && hertz != rule?.RefreshRate && _owedRate == hertz) _owedRate = null;
+            Owe(rule, before);
+        }
+        await PayAsync(PowerWatcher.Now).ConfigureAwait(false);
         Changed?.Invoke();
     }
 
@@ -208,29 +279,63 @@ public sealed class LaptopController : IDisposable
     public async Task TickAsync(DateTimeOffset now)
     {
         var wasOnBattery = _watcher.OnBattery;
-        var change = _watcher.Tick(_system.IsOnBattery(), now, _system.TimeAsleep());
-        if (NeedsRetry && now >= _nextRetry) await RetryAsync(now).ConfigureAwait(false);
-        var changedByKeys = Interlocked.Exchange(ref _changedByKeys, null);
-        if (changedByKeys is not null && change != PowerEvent.Resumed && !LightsPaused &&
-            Settings.Lighting is { } current && current == changedByKeys with { Level = current.Level })
+        var onBattery = _system.IsOnBattery();
+        var change = _watcher.Tick(onBattery, now, _system.TimeAsleep());
+        if (change != PowerEvent.Resumed) await SaveKeyPressAsync(now, change).ConfigureAwait(false);
+
+        if (change != PowerEvent.None)
         {
-            _log($"Keyboard brightness changed with the keyboard: {changedByKeys.Level}");
-            Save(s => s.Lighting == current ? s with { Lighting = changedByKeys } : s);
+            _log($"Power: {change}");
+            lock (_state)
+            {
+                if (change == PowerEvent.Resumed)
+                {
+                    // Set again what was in force before, also where that was changed by hand. The laptop may have
+                    // forgotten it. The rules only count if the charger was plugged in or removed meanwhile.
+                    _owedMode ??= new(null, AlsoWindows: false);
+                    if (_lightWrites > 0) _owedLights = true;
+                }
+                if (_watcher.OnBattery != wasOnBattery) Owe(CurrentRule(), except: _chosenEarly);
+                _chosenEarly = Part.None;
+                _tries.Clear();
+                _nextTry = now;
+            }
         }
-        if (change == PowerEvent.None) return;
-        _log($"Power: {change}");
+        else if (onBattery == _watcher.OnBattery)
+        {
+            lock (_state) _chosenEarly = Part.None; // It was only a loose plug.
+        }
+
+        // The embedded controller resets some of its state during sleep and needs a moment to wake up.
+        if (change == PowerEvent.Resumed) await Task.Delay(_wakeDelay).ConfigureAwait(false);
+        if (NeedsRetry && now >= _nextRetry) await RetryAsync(now).ConfigureAwait(false);
+        if (now >= _nextTry) await PayAsync(now).ConfigureAwait(false);
         if (change == PowerEvent.Resumed)
         {
-            // The embedded controller resets some of its state during sleep and needs a moment to wake up.
-            await Task.Delay(_wakeDelay).ConfigureAwait(false);
-            await RestoreAfterSleepAsync(chargerChanged: _watcher.OnBattery != wasOnBattery).ConfigureAwait(false);
+            // Readings from around the sleep may show lights the laptop had reset. Ask again soon, and believe it only
+            // once it repeats what was just set.
             Volatile.Write(ref _changedByKeys, null);
+            _levelIsReported = false;
+            _lastStatus = default;
         }
-        else
+        if (change != PowerEvent.None) Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The brightness keys also work while the window is closed. Without asking now and then, the next restore would
+    /// undo them. Only for lights that Hilt has set: until then there is nothing to restore.
+    /// </summary>
+    private async Task SaveKeyPressAsync(DateTimeOffset now, PowerEvent change)
+    {
+        if (LightsAreSet && !_lightsOff && CanSetLighting && (change != PowerEvent.None || now - _lastStatus >= KeyCheck))
         {
-            await ApplyRuleAsync().ConfigureAwait(false);
+            await ReadStatusAsync().ConfigureAwait(false);
+            _lastStatus = now;
         }
-        Changed?.Invoke();
+        var changedByKeys = Interlocked.Exchange(ref _changedByKeys, null);
+        if (changedByKeys is null || _lightsOff || Settings.Lighting is not { } current || current != changedByKeys with { Level = current.Level }) return;
+        _log($"Keyboard brightness changed with the keyboard: {changedByKeys.Level}");
+        Save(s => s.Lighting == current ? s with { Lighting = changedByKeys } : s);
     }
 
     /// <summary>Some firmware may never report its version, so that question is given up after a few tries.</summary>
@@ -244,88 +349,124 @@ public sealed class LaptopController : IDisposable
         _nextRetry = now + _retryDelay;
         await CheckAsync().ConfigureAwait(false);
         if (!NeedsRetry) _retryDelay = TimeSpan.FromSeconds(5);
-        await RestoreChoicesAsync().ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Puts back what was chosen last time and applies the rule for the current power source. The controls may become
-    /// available one after the other, so this can be called again: each is restored once, and never over a newer choice.
-    /// </summary>
-    private async Task RestoreChoicesAsync()
-    {
-        var rule = CurrentRule();
-        if (CanSetPower && !_powerRestored)
-        {
-            _powerRestored = true;
-            if (AppliedMode is null && (rule?.Mode ?? (Settings.ReapplyOnStart ? Settings.Mode : null)) is { } mode)
-                await RunAsync(() => ApplyModeAsync(mode)).ConfigureAwait(false);
-        }
-        if (CanSetLighting && !_lightsRestored)
-        {
-            _lightsRestored = true;
-            if (rule is { LightsOff: true }) await ApplyRuleAsync(rule with { LightsOff = false }).ConfigureAwait(false);
-            else if (Settings.ReapplyOnStart && Settings.Lighting is { } lighting)
-                await RunAsync(() => ApplyLightingAsync(lighting)).ConfigureAwait(false);
-        }
-        if (!_rateRestored)
-        {
-            _rateRestored = true;
-            if (rule?.RefreshRate is { } hertz) await RunAsync(() => ApplyRefreshRateAsync(hertz)).ConfigureAwait(false);
-        }
-        Changed?.Invoke();
-    }
-
-    /// <summary>
-    /// Sets again what was in force before the laptop slept, also where that was changed by hand. The rules only count
-    /// if the charger was plugged in or removed meanwhile.
-    /// </summary>
-    private async Task RestoreAfterSleepAsync(bool chargerChanged)
-    {
-        var rule = chargerChanged ? CurrentRule() : null;
-        if ((rule?.Mode ?? AppliedMode) is { } mode && CanSetPower)
-            await RunAsync(() => ApplyModeAsync(mode)).ConfigureAwait(false);
-        var ruleSetsLights = rule is not null && (rule.LightsOff || LightsPaused);
-        if (!ruleSetsLights && CanSetLighting && Volatile.Read(ref _lightWrites) > 0 &&
-            (LightsPaused ? new LightingSettings { Level = LightLevel.Off } : Settings.Lighting) is { } lighting)
-            await RunAsync(() => ApplyLightingAsync(lighting)).ConfigureAwait(false);
-        if (rule is not null) await ApplyRuleAsync(new PowerRule { Mode = rule.Mode }).ConfigureAwait(false);
     }
 
     private PowerRule? CurrentRule() =>
         !Settings.Automation ? null : _watcher.OnBattery == true ? Settings.OnBattery : Settings.PluggedIn;
 
+    /// <summary>Notes what a rule calls for. Call under the lock.</summary>
     /// <param name="inForce">Parts of the rule that are the same here are left alone, so they do not undo a manual choice.</param>
-    private async Task ApplyRuleAsync(PowerRule? inForce = null)
+    private void Owe(PowerRule? rule, PowerRule? inForce = null, Part except = Part.None)
     {
-        var rule = CurrentRule();
-        if (rule?.Mode is { } mode && mode != inForce?.Mode && CanSetPower)
-            await RunAsync(() => ApplyModeAsync(mode)).ConfigureAwait(false);
-        if (rule?.RefreshRate is { } hertz && hertz != inForce?.RefreshRate)
-            await RunAsync(() => ApplyRefreshRateAsync(hertz)).ConfigureAwait(false);
-
-        if (!CanSetLighting) return;
+        if (rule?.Mode is { } mode && mode != inForce?.Mode && !except.HasFlag(Part.Mode)) _owedMode = new(mode);
+        if (rule?.RefreshRate is { } hertz && hertz != inForce?.RefreshRate && !except.HasFlag(Part.Rate)) _owedRate = hertz;
         if (rule is { LightsOff: true })
         {
-            if (inForce is { LightsOff: true }) return;
-            LightsPaused = true;
-            if (!await RunAsync(() => ApplyLightingAsync(new LightingSettings { Level = LightLevel.Off })).ConfigureAwait(false))
-                LightsPaused = false;
+            if (inForce is not { LightsOff: true } && !except.HasFlag(Part.Lights)) _owedLights = _lightsOff = true;
         }
-        else if (LightsPaused)
+        else if (_lightsOff)
         {
-            LightsPaused = false;
-            var lighting = Settings.Lighting ?? new LightingSettings();
-            await RunAsync(() => ApplyLightingAsync(lighting)).ConfigureAwait(false);
+            (_lightsOff, _owedLights) = (false, true);
         }
     }
 
-    private async Task ApplyModeAsync(PowerMode mode)
+    /// <summary>
+    /// Sends what is owed, as far as that is possible now. Each part is taken off the list at the moment it is sent, so
+    /// anything newer counts, and is put back if sending failed.
+    /// </summary>
+    private async Task PayAsync(DateTimeOffset now)
+    {
+        if (CanSetPower && _owedMode is not null)
+        {
+            OwedMode? owed = null;
+            await PayAsync(Part.Mode, now, () =>
+            {
+                owed = Take(ref _owedMode);
+                if (owed is { Mode: null }) owed = owed with { Mode = AppliedMode };
+            }, async () =>
+            {
+                if (owed?.Mode is { } mode) await ApplyModeAsync(mode, owed.AlsoWindows && Settings.MatchWindowsPowerMode).ConfigureAwait(false);
+                return true;
+            }, () => _owedMode ??= owed, () => AppliedMode = null).ConfigureAwait(false);
+        }
+        if (_owedRate is not null)
+        {
+            int? owed = null;
+            await PayAsync(Part.Rate, now, () => owed = Take(ref _owedRate),
+                async () => owed is not { } hertz || await ApplyRefreshRateAsync(hertz).ConfigureAwait(false),
+                () => _owedRate ??= owed, () => { }).ConfigureAwait(false);
+        }
+        if (CanSetLighting && _owedLights)
+        {
+            LightingSettings? owed = null;
+            await PayAsync(Part.Lights, now, () =>
+            {
+                // Without a chosen color there is none to go back to: the laptop cannot say which one it had.
+                if (Take(ref _owedLights)) owed = _lightsOff ? new() { Level = LightLevel.Off } : Settings.Lighting ?? new();
+            }, async () =>
+            {
+                if (owed is not null) await ApplyLightingAsync(owed).ConfigureAwait(false);
+                return true;
+            }, () => _owedLights = true, () => { if (!_owedLights) _lightsOff = false; }).ConfigureAwait(false);
+        }
+    }
+
+    /// <param name="send">False when this has to wait, which is not a failure.</param>
+    private async Task PayAsync(Part part, DateTimeOffset now, Action take, Func<Task<bool>> send, Action putBack, Action giveUp)
+    {
+        await _applying.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_state)
+            {
+                _chosenMeanwhile &= ~part;
+                take();
+            }
+            string? error = null;
+            var done = false;
+            try { done = await send().ConfigureAwait(false); }
+            catch (Exception e) when (e is not OutOfMemoryException) { error = e.Message; }
+
+            lock (_state)
+            {
+                var tries = error is null ? 0 : _tries.GetValueOrDefault(part) + 1;
+                var last = tries >= MaxTries;
+                _tries[part] = last ? 0 : tries;
+                if (done) return;
+                if (last) giveUp();
+                else
+                {
+                    _nextTry = now + RetryOwed;
+                    // Whatever was chosen by hand meanwhile waits for its turn right behind this.
+                    if (!_chosenMeanwhile.HasFlag(part)) putBack();
+                }
+                if (error is null) return;
+                if (!last) { _log($"Will be tried again: {error}"); return; }
+            }
+            Report(error);
+        }
+        finally { _applying.Release(); }
+    }
+
+    private static T? Take<T>(ref T? owed)
+    {
+        var taken = owed;
+        owed = default;
+        return taken;
+    }
+
+    private async Task ApplyModeAsync(PowerMode mode, bool alsoWindows)
     {
         if (!CanSetPower) throw new InvalidOperationException("Power modes are locked on this machine. See System check.");
-        await _firmware.SendAsync(FirmwareCommand.SetPowerMode(mode)).ConfigureAwait(false);
+        try { await _firmware.SendAsync(FirmwareCommand.SetPowerMode(mode)).ConfigureAwait(false); }
+        catch (FirmwareException e) when (e.MayStillArrive)
+        {
+            AppliedMode = null;
+            throw;
+        }
         AppliedMode = mode;
         _log($"Power mode: {mode}");
-        if (!Settings.MatchWindowsPowerMode) return;
+        if (!alsoWindows) return;
         try { _system.SetWindowsPowerMode(mode); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -343,13 +484,15 @@ public sealed class LaptopController : IDisposable
         Interlocked.Increment(ref _lightWrites);
     }
 
-    private Task ApplyRefreshRateAsync(int hertz) => Task.Run(() =>
+    /// <summary>False when the screen is off, as with a closed lid.</summary>
+    private Task<bool> ApplyRefreshRateAsync(int hertz) => Task.Run(() =>
     {
-        var display = _system.GetDisplay();
-        // Closed lid or a rate this screen does not have: skip it instead of failing.
-        if (display is null || !display.Available.Contains(hertz) || display.RefreshRate == hertz) return;
+        if (_system.GetDisplay() is not { } display) return false;
+        // A rate this screen does not have: skip it instead of failing.
+        if (!display.Available.Contains(hertz) || display.RefreshRate == hertz) return true;
         _system.SetRefreshRate(hertz);
         _log($"Refresh rate: {hertz} Hz");
+        return true;
     });
 
     private async Task<bool> RunAsync(Func<Task> work)

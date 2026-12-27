@@ -42,7 +42,7 @@ The laptop's BIOS offers a Windows interface (`RW_GMWMI`) that takes 32-byte com
 - If anything about the laptop is not as expected, the controls stay locked until you unlock them.
 - The first start changes nothing until you choose something.
 - While its window is open, it warns you if the processor or graphics chip is hot and its fan stands still.
-- While the window is closed, it does not ask the hardware for readings, and the NVIDIA chip can sleep.
+- While the window is closed, it asks for no temperatures or loads, and the NVIDIA chip can sleep. Only if you have set the keyboard lights, it checks every ten seconds whether you changed the brightness with the keyboard.
 
 One side effect to know about: reading the sensors also raises the firmware's "software may set the fans" flag, exactly as Casper's own app and the Linux drivers do. That changes nothing by itself. If another tool has set a fixed fan speed, that speed can then stay in force, so shut the laptop down completely after using such a tool.
 
@@ -51,12 +51,13 @@ One side effect to know about: reading the sensors also raises the firmware's "s
 An administrator program is a target: an ordinary program that can influence it becomes an administrator too. So Hilt
 
 - is compiled to native code. The normal .NET runtime loads extra code named in the user's environment variables, before the program itself starts;
+- drops the environment variables of the user as soon as it starts. NVIDIA's monitoring library, for example, writes to any file that one of them names;
 - keeps its settings, log and report in Program Files, even when it is not installed, not in the user's profile, where any program can swap a file for a link;
 - loads libraries only from its own folder and System32;
 - starts with Windows only when it is installed in Program Files, through a task that only administrators can change;
-- keeps the signals that open and close it in a place that only administrator programs can enter, so an ordinary program cannot close it or keep it from starting.
+- keeps the signals that open and close it in a place that only administrator programs can enter, so an ordinary program cannot close it or pretend to be it.
 
-The build server tries these attacks on the finished setup file every time ([`smoke-test.ps1`](installer/smoke-test.ps1)). What remains: the files are not signed. Any program of yours can replace a copy that is not installed, such as one you built yourself, before you start it, so install Hilt for everyday use. Such a copy also leaves `Program Files\Hilt\Data` behind.
+The build server tries these attacks on the finished setup file every time ([`smoke-test.ps1`](installer/smoke-test.ps1)). What remains: the files are not signed. A program that already runs on your account can keep Hilt from starting, for example with a variable that limits the memory of .NET programs: the runtime reads those before Hilt can drop them. That gives it no rights, and Hilt works again once the variable is gone. Any program of yours can replace a copy that is not installed, such as one you built yourself, before you start it, so install Hilt for everyday use. Such a copy also leaves `Program Files\Hilt\Data` behind.
 
 ## What it does not do
 
@@ -72,7 +73,7 @@ On Windows, you need the [.NET 10 SDK](https://dotnet.microsoft.com/download), t
 dotnet run --project tests/Hilt.Tests
 dotnet restore src/Hilt.App
 dotnet publish src/Hilt.App -c Release -r win-x64 --no-restore -o dist/app
-makensis -DVERSION=1.0.3 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
+makensis -DVERSION=1.0.4 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
 ```
 
 `dotnet run --project src/Hilt.App -- --demo` opens the app with a simulated laptop. It also works on Linux.

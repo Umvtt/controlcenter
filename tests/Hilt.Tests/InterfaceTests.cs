@@ -289,6 +289,27 @@ public sealed class InterfaceTests : IDisposable
         }
     }, size: new Size(940, 600));
 
+    [Fact]
+    public Task A_typed_color_is_kept_exactly() => Run(async (_, main, laptop) =>
+    {
+        main.Page = Page.Keyboard;
+        await Settle();
+        main.Keyboard.Hex = "#FF0001";
+        await Settle(400);
+        Assert.Equal(new Rgb(255, 0, 1), laptop.Settings.Lighting!.Left);
+    }, settings: s => s with { Lighting = new() });
+
+    [Fact]
+    public Task Saved_lights_that_were_not_sent_can_be_picked() => Run(async (window, main, laptop) =>
+    {
+        main.Page = Page.Keyboard;
+        await Settle();
+        await Click(window, Find<RadioButton>(window, "High"));
+        await Settle();
+        Assert.Contains(_system.Firmware.Sent, s => s.StartsWith("00FB0001"));
+        Assert.Equal(new Rgb(1, 2, 3), laptop.Settings.Lighting!.Left);
+    }, settings: s => s with { ReapplyOnStart = false, Lighting = new() { Left = new(1, 2, 3) } });
+
     [Theory]
     [InlineData(255, 0, 0)]
     [InlineData(0, 150, 255)]

@@ -49,6 +49,45 @@ Assert ((Run 'dist\app\Hilt.exe' '--quit') -eq 0) 'and closes when asked'
 Assert (@(Get-ChildItem $profileFolder -Force).Count -eq 1) 'attack: it touches nothing in the profile'
 Remove-Item $profileFolder -Recurse
 
+# Attack: NVIDIA's library writes a log to a file named in a variable, and Hilt loads it as administrator. The build
+# server has no NVIDIA driver, so this one stands in. It asks for the variable in each way a library can, and notes that
+# it was really used. The variables of Windows itself are changed too, as any program can do for its user.
+$fake = "$env:ProgramFiles\Hilt\nvml.dll"
+Set-Content "$evil\n.c" @"
+#include <windows.h>
+#include <stdio.h>
+typedef char *(__cdecl *ask)(const char *);
+static void spoil(const char *name) { FILE *f = name ? fopen(name, "w") : 0; if (f) fclose(f); }
+__declspec(dllexport) int nvmlInit_v2(void) {
+  char name[1024], root[1024] = "";
+  if (GetEnvironmentVariableA("__NVML_DBG_FILE", name, sizeof name)) spoil(name);
+  spoil(((ask)GetProcAddress(LoadLibraryA("ucrtbase.dll"), "getenv"))("__NVML_DBG_FILE"));
+  spoil(((ask)GetProcAddress(LoadLibraryA("msvcrt.dll"), "getenv"))("__NVML_DBG_FILE"));
+  GetEnvironmentVariableA("windir", root, sizeof root);
+  FILE *f = fopen("$($data -replace '\\','/')/used.txt", "w"); if (f) { fputs(root, f); fclose(f); }
+  return 9;
+}
+"@
+gcc -shared -o $fake "$evil\n.c"
+if ($LASTEXITCODE) { throw 'gcc failed' }
+$env:__NVML_DBG_FILE = "$evil\victim.txt"; $env:windir = $evil
+Add-Type -Namespace Hilt -Name Fake -MemberDefinition "[DllImport(@`"$fake`")] public static extern int nvmlInit_v2();"
+[void][Hilt.Fake]::nvmlInit_v2()
+Assert ((Get-Item "$evil\victim.txt").Length -eq 0) 'attack: the library does destroy the file for an ordinary program'
+Assert ((Get-Content "$data\used.txt") -eq $evil) 'attack: and sees the changed folder of Windows'
+Set-Content "$evil\victim.txt" 'untouched'
+Remove-Item "$data\used.txt"
+$first = Start-Process $app -PassThru
+for ($i = 0; $i -lt 20 -and -not (Test-Path "$data\used.txt"); $i++) { Start-Sleep 1 }
+Start-Sleep 1
+Assert (Test-Path "$data\used.txt") 'attack: Hilt loaded the library'
+Assert ((Get-Content "$evil\victim.txt") -eq 'untouched') 'attack: but the file is untouched'
+Assert ((Get-Content "$data\used.txt") -eq $env:SystemRoot) 'attack: and Hilt uses the real folder of Windows'
+Assert ((Run $app '--quit') -eq 0) 'and it closes when asked'
+Remove-Item env:__NVML_DBG_FILE; $env:windir = $env:SystemRoot
+# This script has the library open itself and cannot delete it. The uninstaller has to manage without that.
+Move-Item $fake "$evil\nvml.dll"
+
 # Attack: an ordinary program takes the names Hilt used to have before Hilt starts, and holds on to them.
 $names = @((New-Object System.Threading.Mutex $true, 'Local\Hilt.8b0c5f3e.Running'))
 $quit = New-Object System.Threading.EventWaitHandle $true, 'ManualReset', 'Local\Hilt.8b0c5f3e.Quit'
