@@ -93,6 +93,31 @@ public class ReplyTests
         Assert.False(InterfaceInfo.TryParse(FirmwareCommand.ReadInterface().ToArray(), out _));
     }
 
+    /// <summary>These replies come from running the firmware code of a real G911 in Intel's ACPI simulator.</summary>
+    [Theory]
+    [InlineData("0002000037", 512, 0x37)]
+    [InlineData("0002000036", 512, 0x36)]
+    public void Interface_version_of_a_real_G911(string reply, int version, uint sku)
+    {
+        Assert.True(InterfaceInfo.TryParse(Convert.FromHexString(reply.PadRight(64, '0')), out var info));
+        Assert.Equal(new InterfaceInfo(version, sku), info);
+    }
+
+    [Theory]
+    [InlineData("")]               // the buffer after a light command
+    [InlineData("00100000")]       // unknown command
+    [InlineData("00FA0002470000003F000000")]
+    [InlineData("1401020201")]     // the answer to another program's question
+    public void Not_an_interface_version(string reply) =>
+        Assert.False(InterfaceInfo.TryParse(Convert.FromHexString(reply.PadRight(64, '0')), out _));
+
+    [Fact]
+    public void Status_of_a_real_G911()
+    {
+        Assert.True(StatusReading.TryParse(Convert.FromHexString("00FA0002470000003F000000B80B0000F00A000001000000".PadRight(64, '0')), out var reading));
+        Assert.Equal(new StatusReading(71, 63, 3000, 2800, LightLevel.Low), reading);
+    }
+
     [Fact]
     public void Random_bytes_never_throw()
     {

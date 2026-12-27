@@ -58,7 +58,7 @@ public readonly record struct Rgb(byte R, byte G, byte B)
 ///
 /// This type is the safety boundary of the whole app. The constructor is private and the four factory
 /// methods below are the only way to make a command, so nothing else can ever reach the hardware.
-/// Deliberately absent, because they are harmful on this firmware family:
+/// Deliberately absent, because they are harmful on some firmware of this family:
 ///   read  0x0300  looks like "get power mode" but overwrites the mode with 0
 ///   read  0x0202  writes to CMOS and the embedded controller even when read
 ///   write 0x0205 / 0x0206  manual fan duty; a value of 0 stops the fan and the firmware does not step in
@@ -74,6 +74,7 @@ public sealed class FirmwareCommand
     private const ushort Status = 0x0200;
     private const ushort Interface = 0x0201;
     private const ushort Power = 0x0300;
+    private const ushort UnknownCommand = 0x1000;
 
     private readonly byte[] _bytes = new byte[Length];
 
@@ -126,9 +127,12 @@ public sealed class FirmwareCommand
         BinaryPrimitives.ReadUInt16LittleEndian(reply) == Read &&
         BinaryPrimitives.ReadUInt16LittleEndian(reply[2..]) == Status;
 
-    /// <summary>The firmware replaces the first word with its version; an untouched request is not an answer.</summary>
+    /// <summary>
+    /// The firmware replaces the first word with its version; an untouched request is not an answer. The G911's
+    /// firmware also blanks the second word, others leave the question in it. 0x1000 means "unknown command".
+    /// </summary>
     internal static bool IsInterfaceReply(ReadOnlySpan<byte> reply) =>
         reply.Length >= Length &&
-        BinaryPrimitives.ReadUInt16LittleEndian(reply[2..]) == Interface &&
-        BinaryPrimitives.ReadUInt16LittleEndian(reply) is not (Read or Write or 0);
+        BinaryPrimitives.ReadUInt16LittleEndian(reply[2..]) is Interface or 0 &&
+        BinaryPrimitives.ReadUInt16LittleEndian(reply) is not (Read or Write or UnknownCommand or 0);
 }

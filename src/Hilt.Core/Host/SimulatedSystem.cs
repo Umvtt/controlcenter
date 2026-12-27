@@ -104,7 +104,8 @@ public sealed class SimulatedFirmware : IFirmwareTransport
             else if (function == 0x0201)
             {
                 BinaryPrimitives.WriteUInt16LittleEndian(reply, InterfaceVersion);
-                Put(4, 41);
+                BinaryPrimitives.WriteUInt16LittleEndian(reply.AsSpan(2), 0);
+                Put(4, 0x37);
             }
             return AlterReply?.Invoke(reply) ?? reply;
         }

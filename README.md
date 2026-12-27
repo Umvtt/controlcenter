@@ -71,7 +71,7 @@ On Windows, you need the [.NET 10 SDK](https://dotnet.microsoft.com/download), t
 dotnet run --project tests/Hilt.Tests
 dotnet restore src/Hilt.App
 dotnet publish src/Hilt.App -c Release -r win-x64 --no-restore -o dist/app
-makensis -DVERSION=1.0.0 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
+makensis -DVERSION=1.0.1 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
 ```
 
 `dotnet run --project src/Hilt.App -- --demo` opens the app with a simulated laptop. It also works on Linux.
