@@ -1,6 +1,9 @@
+using System.ComponentModel;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 using Hilt.Core.Firmware;
 using Hilt.Windows;
 
@@ -18,6 +21,17 @@ public class LayoutTests
     [Fact]
     public void Startup_task_escapes_the_path() =>
         Assert.Contains(@"<Command>C:\Program Files\A &amp; B\Hilt.exe</Command>", StartupTask.Describe(@"C:\Program Files\A & B\Hilt.exe", "S-1-5-18"));
+
+    [Fact]
+    public void Startup_task_of_somebody_else_or_switched_off_does_not_count()
+    {
+        const string path = @"C:\Program Files\Hilt\Hilt.exe";
+        var task = StartupTask.Describe(path, "S-1-5-21-1");
+        Assert.True(StartupTask.StartsThis(task, path, "S-1-5-21-1"));
+        Assert.False(StartupTask.StartsThis(task, path, "S-1-5-21-2"));
+        Assert.False(StartupTask.StartsThis(task, @"C:\Program Files\Other\Hilt.exe", "S-1-5-21-1"));
+        Assert.False(StartupTask.StartsThis(task.Replace("<Settings>", "<Settings><Enabled>false</Enabled>"), path, "S-1-5-21-1"));
+    }
 #pragma warning restore CA1416
 }
 
@@ -66,6 +80,46 @@ public class WindowsTests
         Assert.InRange((system.TimeAsleep() - before).TotalMilliseconds, -50, 50);
     }
 
+    /// <summary>The same user without administrator rights is what an ordinary program is.</summary>
+    [Fact]
+    public void Only_administrators_can_enter_the_protected_names()
+    {
+        System();
+        Assert.SkipUnless(IsBuildServer, "Needs administrator rights.");
+        const string place = "Hilt-test";
+        using var user = WindowsIdentity.GetCurrent();
+        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var sid = new byte[administrators.BinaryLength];
+        administrators.GetBinaryForm(sid, 0);
+        var pinned = GCHandle.Alloc(sid, GCHandleType.Pinned);
+        try
+        {
+            var disable = new SidAndAttributes { Sid = pinned.AddrOfPinnedObject() };
+            Assert.True(CreateRestrictedToken(user.AccessToken, 0, 1, ref disable, 0, 0, 0, 0, out var ordinary));
+            using (ordinary)
+            {
+                void Refused() => WindowsIdentity.RunImpersonated(ordinary, () => Assert.Throws<Win32Exception>(() => AdministratorNames.Enter(place)));
+                Refused(); // Not before Hilt starts,
+                var prefix = AdministratorNames.Enter(place);
+                using var mutex = new Mutex(false, prefix + "Running", out var created);
+                Assert.True(created);
+                Assert.Equal(prefix, AdministratorNames.Enter(place)); // where a second copy gets in,
+                Refused(); // nor while it runs.
+            }
+        }
+        finally { pinned.Free(); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SidAndAttributes
+    {
+        public nint Sid;
+        public uint Attributes;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CreateRestrictedToken(SafeAccessTokenHandle token, uint flags, uint disableCount, ref SidAndAttributes disable, uint deleteCount, nint delete, uint restrictCount, nint restrict, out SafeAccessTokenHandle result);
+
     [Fact]
     public void Repeated_connections_do_not_leak()
     {
@@ -108,6 +162,9 @@ public class WindowsTests
             .Select(r => r.IdentityReference.Value).Except(["S-1-5-18", "S-1-5-32-544"]);
 #pragma warning restore CA1416
         Assert.Empty(writers);
+#pragma warning disable CA1416
+        Assert.Equal("S-1-5-32-544", access.GetOwner(typeof(global::System.Security.Principal.SecurityIdentifier))!.Value);
+#pragma warning restore CA1416
         Assert.False(File.Exists(Path.Combine(AppContext.BaseDirectory, "startup-task.xml")));
         system.SetStartWithWindows(true);
         system.SetStartWithWindows(false);

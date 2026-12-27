@@ -251,6 +251,24 @@ public sealed class InterfaceTests : IDisposable
     }, new SimulatedSystem { Identity = new SimulatedSystem().Identity with { Model = "EXCALIBUR G870" }, VendorAppRunning = true });
 
     [Fact]
+    public Task Switching_start_with_Windows_on_and_quickly_off_ends_off() => Run(async (_, main, _) =>
+    {
+        await main.Settings.LoadAsync();
+        _system.BeforeStartWithWindows = () => Thread.Sleep(100);
+        main.Settings.StartWithWindows = true;
+        main.Settings.StartWithWindows = false;
+        await Settle(600);
+        Assert.False(main.Settings.StartWithWindows);
+        Assert.False(_system.GetStartWithWindows(out _));
+        main.Settings.StartWithWindows = true;
+        main.Settings.StartWithWindows = false;
+        main.Settings.StartWithWindows = true;
+        await Settle(600);
+        Assert.True(main.Settings.StartWithWindows);
+        Assert.True(_system.GetStartWithWindows(out _));
+    });
+
+    [Fact]
     public Task Hidden_means_no_firmware_traffic() => Run(async (window, main, _) =>
     {
         window.Hide();

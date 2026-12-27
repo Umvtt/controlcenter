@@ -23,7 +23,19 @@ internal static class StartupTask
         }
         reason = null;
         return Run(out var xml, "/query", "/tn", Name, "/xml") == 0 &&
-               xml.Contains(SecurityElement.Escape(Environment.ProcessPath!), StringComparison.OrdinalIgnoreCase);
+               StartsThis(xml, Environment.ProcessPath!, UserSid());
+    }
+
+    /// <summary>There is one task for the whole computer. It may belong to another user, or be switched off in Task Scheduler.</summary>
+    internal static bool StartsThis(string xml, string path, string userSid) =>
+        xml.Contains($"<Command>{SecurityElement.Escape(path)}</Command>", StringComparison.OrdinalIgnoreCase) &&
+        xml.Contains($"<UserId>{userSid}</UserId>", StringComparison.OrdinalIgnoreCase) &&
+        !xml.Contains("<Enabled>false</Enabled>", StringComparison.OrdinalIgnoreCase);
+
+    private static string UserSid()
+    {
+        using var user = WindowsIdentity.GetCurrent();
+        return user.User!.Value;
     }
 
     public static void Set(bool enabled)
@@ -42,7 +54,7 @@ internal static class StartupTask
         var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "startup-task.xml");
         try
         {
-            File.WriteAllText(file, Describe(Environment.ProcessPath!, WindowsIdentity.GetCurrent().User!.Value), Encoding.Unicode);
+            File.WriteAllText(file, Describe(Environment.ProcessPath!, UserSid()), Encoding.Unicode);
             if (Run(out var output, "/create", "/f", "/tn", Name, "/xml", file) != 0)
                 throw new InvalidOperationException($"Windows did not create the startup task. {output.Trim()}");
         }
@@ -56,7 +68,7 @@ internal static class StartupTask
     internal static string Describe(string path, string userSid) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-          <RegistrationInfo><SecurityDescriptor>D:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;{userSid})</SecurityDescriptor></RegistrationInfo>
+          <RegistrationInfo><SecurityDescriptor>O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;{userSid})</SecurityDescriptor></RegistrationInfo>
           <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{userSid}</UserId><Delay>PT5S</Delay></LogonTrigger></Triggers>
           <Principals><Principal id="Author"><UserId>{userSid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
           <Settings>
@@ -84,6 +96,7 @@ internal static class StartupTask
         var text = process.StandardOutput.ReadToEndAsync();
         if (!process.WaitForExit(10_000))
         {
+            _ = Task.WhenAll(text, errors).ContinueWith(t => t.Exception, TaskScheduler.Default); // Nobody reads them any more.
             process.Kill();
             throw new TimeoutException("Task Scheduler did not answer.");
         }

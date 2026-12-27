@@ -27,7 +27,8 @@ public sealed class FirmwareChannel : IDisposable
     private readonly FirmwareTiming _timing;
     private readonly BlockingCollection<Action> _queue = new(boundedCapacity: 64);
     private readonly Thread _thread;
-    private int _stalled;
+    private readonly Lock _gate = new();
+    private int _late; // Requests past their time limit that the thread has not finished with yet.
 
     public FirmwareChannel(IFirmwareTransport transport, FirmwareTiming? timing = null)
     {
@@ -81,6 +82,12 @@ public sealed class FirmwareChannel : IDisposable
             {
                 return action();
             }
+            catch (TimeoutException e)
+            {
+                // Windows may still deliver this command. Sending it again would only pile up more of them.
+                _transport.Reset();
+                throw new FirmwareException($"Could not {name}: {e.Message.Trim()}", e);
+            }
             catch (Exception e) when (e is not (OutOfMemoryException or FirmwareException))
             {
                 // A stale handle (after sleep, or a restarted WMI service) is the usual cause: reconnect and retry.
@@ -93,17 +100,24 @@ public sealed class FirmwareChannel : IDisposable
 
     private async Task<T> Enqueue<T>(Func<T> work)
     {
-        if (Volatile.Read(ref _stalled) == 1) throw new FirmwareException("The firmware is not responding.");
+        lock (_gate)
+            if (_late > 0) throw new FirmwareException("The firmware is not responding.");
 
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var abandoned = 0;
+        bool abandoned = false, finished = false; // Both only under the lock.
         try
         {
             if (!_queue.TryAdd(() =>
             {
-                if (Volatile.Read(ref abandoned) == 1) return;
-                try { done.TrySetResult(work()); }
+                bool skip;
+                lock (_gate) skip = abandoned;
+                try { if (!skip) done.TrySetResult(work()); }
                 catch (Exception e) { done.TrySetException(e); }
+                lock (_gate)
+                {
+                    finished = true;
+                    if (abandoned) _late--;
+                }
             })) throw new FirmwareException("Too many firmware requests are waiting.");
         }
         catch (InvalidOperationException) { throw new FirmwareException("The firmware connection is closed."); }
@@ -114,19 +128,18 @@ public sealed class FirmwareChannel : IDisposable
         }
         catch (TimeoutException)
         {
-            Volatile.Write(ref abandoned, 1);
-            Volatile.Write(ref _stalled, 1);
+            lock (_gate)
+            {
+                abandoned = true;
+                if (!finished) _late++;
+            }
             throw new FirmwareException("The firmware did not answer in time.");
         }
     }
 
     private void Run()
     {
-        foreach (var work in _queue.GetConsumingEnumerable())
-        {
-            work();
-            Volatile.Write(ref _stalled, 0);
-        }
+        foreach (var work in _queue.GetConsumingEnumerable()) work();
         _transport.Dispose();
     }
 

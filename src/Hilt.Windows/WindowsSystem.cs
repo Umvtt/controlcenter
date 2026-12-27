@@ -40,6 +40,34 @@ public sealed class WindowsSystem : ISystem
     public static void AllowOtherToFront() => AllowSetForegroundWindow(AnyProcess);
 
     /// <summary>
+    /// A closing program lets go of its mutex a moment before Windows lets go of its files. The installer needs the
+    /// files, so wait for the end of the process itself. False when one is still there after the time limit.
+    /// </summary>
+    public static bool WaitForOtherCopies(TimeSpan limit)
+    {
+        var end = Environment.TickCount64 + (long)limit.TotalMilliseconds;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath)))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.Id == Environment.ProcessId || !IsSameProgram(process)) continue;
+                    if (!process.WaitForExit((int)Math.Max(0, end - Environment.TickCount64))) return false;
+                }
+                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { } // Gone already.
+            }
+        }
+        return true;
+
+        static bool IsSameProgram(Process process)
+        {
+            try { return string.Equals(process.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase); }
+            catch (Win32Exception) { return true; } // Too far into closing to say.
+        }
+    }
+
+    /// <summary>
     /// Opens a folder without asking the registry which program does that: the answer for the current user can be
     /// changed by any program, and Hilt would start it as administrator.
     /// </summary>

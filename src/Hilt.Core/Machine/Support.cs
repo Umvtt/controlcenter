@@ -26,8 +26,8 @@ public sealed record Support(bool Monitoring, Access Power, Access Lighting, IRe
     {
         var checks = new List<Check>();
 
-        var isExcalibur = Has(machine.Manufacturer, "CASPER") || Has(machine.Model, "EXCALIBUR");
-        var isG911 = isExcalibur && (Has(machine.Model, "G911") || Has(machine.Board, "G911"));
+        var isExcalibur = IsExcalibur(machine);
+        var isG911 = isExcalibur && NamesG911(machine);
         checks.Add(isG911
             ? new("Laptop model", CheckOutcome.Pass, $"{machine.Model} is the model this app was made for.")
             : isExcalibur
@@ -61,6 +61,12 @@ public sealed record Support(bool Monitoring, Access Power, Access Lighting, IRe
             : Access.NeedsConsent;
         return new Support(reachable, power, lighting, checks);
     }
+
+    /// <summary>Casper also sells other computers, so its name alone is not enough.</summary>
+    public static bool IsExcalibur(MachineIdentity machine) =>
+        Has(machine.Model, "EXCALIBUR") || Has(machine.Board, "EXCALIBUR") || (Has(machine.Manufacturer, "CASPER") && NamesG911(machine));
+
+    private static bool NamesG911(MachineIdentity machine) => Has(machine.Model, "G911") || Has(machine.Board, "G911");
 
     private static string Rpm(int? value) => value is null ? "unknown" : $"{value} rpm";
 

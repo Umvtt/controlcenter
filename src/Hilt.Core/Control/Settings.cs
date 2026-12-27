@@ -87,6 +87,7 @@ public sealed class SettingsStore
 {
     private readonly string _path;
     private readonly Lock _gate = new();
+    private bool _unsaved;
 
     public AppSettings Current { get; private set; }
 
@@ -115,12 +116,15 @@ public sealed class SettingsStore
         lock (_gate)
         {
             var next = change(Current).Sanitized();
-            if (next == Current) return next;
+            if (next == Current && !_unsaved) return next;
+            // The choice counts even if the disk refuses it. The next change then saves everything.
             Current = next;
+            _unsaved = true;
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var temporary = _path + ".new";
             File.WriteAllText(temporary, JsonSerializer.Serialize(next, SettingsJson.Default.AppSettings));
             File.Move(temporary, _path, overwrite: true);
+            _unsaved = false;
             return next;
         }
     }

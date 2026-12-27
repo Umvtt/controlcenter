@@ -6,23 +6,22 @@ namespace Hilt.App;
 /// </summary>
 public sealed class SingleInstance : IDisposable
 {
-    private const string Prefix = @"Local\Hilt.8b0c5f3e.";
-
     private readonly Mutex _mutex;
     private readonly EventWaitHandle? _show, _quit;
     private readonly ManualResetEvent _disposed = new(false);
 
     public bool IsFirst { get; }
 
-    public SingleInstance()
+    /// <param name="prefix">Where the names live. On Windows that is a place only administrators can enter.</param>
+    public SingleInstance(string prefix)
     {
-        _mutex = new Mutex(false, Prefix + "Running");
+        _mutex = new Mutex(false, prefix + "Running");
         try { IsFirst = _mutex.WaitOne(0); }
         catch (AbandonedMutexException) { IsFirst = true; }
 
         if (!OperatingSystem.IsWindows()) return; // Named events only exist on Windows.
-        _show = new EventWaitHandle(false, EventResetMode.AutoReset, Prefix + "Show");
-        _quit = new EventWaitHandle(false, EventResetMode.AutoReset, Prefix + "Quit");
+        _show = new EventWaitHandle(false, EventResetMode.AutoReset, prefix + "Show");
+        _quit = new EventWaitHandle(false, EventResetMode.AutoReset, prefix + "Quit");
         if (IsFirst) _quit.Reset();
     }
 

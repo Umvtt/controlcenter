@@ -49,8 +49,11 @@ jobs:
           dotnet publish src/Hilt.App -c Release -r win-x64 --no-restore -o dist/app
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist/app | Format-Table Name, Length
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis --version 3.13.0 -y --no-progress }
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 -DVERSION="$version" -DSOURCE="$PWD\dist\app" -DOUTPUT="$PWD\dist\Hilt-setup.exe" installer\hilt.nsi
+          # Older versions of NSIS build setup files with known holes, so any other version is replaced.
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis) -or (& $nsis -VERSION) -ne 'v3.13') { choco install nsis --version 3.13.0 -y --no-progress --force --allow-downgrade }
+          if ((& $nsis -VERSION) -ne 'v3.13') { throw "Unexpected NSIS version $(& $nsis -VERSION)" }
+          & $nsis -V2 -DVERSION="$version" -DSOURCE="$PWD\dist\app" -DOUTPUT="$PWD\dist\Hilt-setup.exe" installer\hilt.nsi
           if ($LASTEXITCODE) { exit 1 }
           (Get-FileHash dist\Hilt-setup.exe -Algorithm SHA256).Hash | Tee-Object dist\Hilt-setup.exe.sha256
 

@@ -18,6 +18,7 @@ public sealed class MainViewModel : Observable
     private BatteryReading? _battery;
     private DisplayState? _display;
     private bool _displayIsOld = true;
+    private bool _reading;
     private int _round;
 
     public MainViewModel(AppServices services, Action<AppTheme> applyTheme)
@@ -122,7 +123,7 @@ public sealed class MainViewModel : Observable
     {
         while (!_stop.IsCancellationRequested)
         {
-            await RunAsync(() => _laptop.TickAsync(DateTimeOffset.UtcNow));
+            await RunAsync(() => _laptop.TickAsync(PowerWatcher.Now));
             if (_isVisible) await RunAsync(ReadAsync);
             try { await Task.Delay(PowerWatcher.Interval, _stop.Token); }
             catch (OperationCanceledException) { return; }
@@ -135,7 +136,16 @@ public sealed class MainViewModel : Observable
         await Settings.LoadAsync();
     }
 
+    /// <summary>One reading at a time. The window may be opened in the middle of one, which then fills it.</summary>
     private async Task ReadAsync()
+    {
+        if (_reading) return;
+        _reading = true;
+        try { await ReadOnceAsync(); }
+        finally { _reading = false; }
+    }
+
+    private async Task ReadOnceAsync()
     {
         var round = _round++;
         var readDisplay = round % 3 == 0 || _displayIsOld;

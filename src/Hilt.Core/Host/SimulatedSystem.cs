@@ -47,9 +47,11 @@ public sealed class SimulatedSystem : ISystem
 
     public DisplayState GetDisplay() { DisplayReads++; return _display; }
     public void SetRefreshRate(int hertz) => _display = _display with { RefreshRate = hertz };
-    public void SetWindowsPowerMode(PowerMode mode) => WindowsPowerMode = mode;
+    public Action? BeforeWindowsPowerMode { get; set; }
+    public void SetWindowsPowerMode(PowerMode mode) { BeforeWindowsPowerMode?.Invoke(); WindowsPowerMode = mode; }
     public bool? GetStartWithWindows(out string? reason) { reason = null; return _startWithWindows; }
-    public void SetStartWithWindows(bool enabled) => _startWithWindows = enabled;
+    public Action? BeforeStartWithWindows { get; set; }
+    public void SetStartWithWindows(bool enabled) { BeforeStartWithWindows?.Invoke(); _startWithWindows = enabled; }
 }
 
 public sealed class SimulatedFirmware : IFirmwareTransport

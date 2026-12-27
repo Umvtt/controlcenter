@@ -19,6 +19,9 @@ public sealed class PowerWatcher
 
     public bool? OnBattery => _settled;
 
+    /// <summary>Time since Windows started. Unlike the clock on the wall, nobody can set it, so it never jumps.</summary>
+    public static DateTimeOffset Now => DateTimeOffset.UnixEpoch + TimeSpan.FromMilliseconds(Environment.TickCount64);
+
     public PowerEvent Tick(bool onBattery, DateTimeOffset now, TimeSpan asleep = default)
     {
         var slept = (_lastTick is { } last && now - last > SleepGap) || (_lastAsleep is { } before && asleep - before > TimeSpan.FromSeconds(1));

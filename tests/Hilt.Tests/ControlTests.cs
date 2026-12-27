@@ -180,7 +180,7 @@ public sealed class ControllerTests : IDisposable
     private readonly SimulatedSystem _system = new();
     private readonly List<string> _problems = [];
     private readonly List<LaptopController> _open = [];
-    private DateTimeOffset _now = DateTimeOffset.UtcNow;
+    private DateTimeOffset _now = PowerWatcher.Now;
 
     public void Dispose()
     {
@@ -310,6 +310,132 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Sleep_undoes_nothing_that_was_changed_by_hand()
+    {
+        _system.OnBattery = true;
+        var laptop = Create(settings: s => s with { Automation = true, Lighting = new(), OnBattery = new() { Mode = PowerMode.Office, RefreshRate = 60, LightsOff = true } });
+        await laptop.StartAsync();
+        await laptop.SetRefreshRateAsync(165);
+        await laptop.SetLightingAsync(new() { Left = new(1, 2, 3) });
+        await Tick(laptop, 1, seconds: 3600);
+        Assert.Equal(165, _system.GetDisplay().RefreshRate);
+        Assert.False(laptop.LightsPaused);
+        Assert.NotEqual(LightsOff, Writes()[^1]);
+    }
+
+    [Fact]
+    public async Task Sleep_keeps_lights_off_that_the_rule_switched_off()
+    {
+        _system.OnBattery = true;
+        var laptop = Create(settings: s => s with { Automation = true, Lighting = new(), OnBattery = new() { LightsOff = true } });
+        await laptop.StartAsync();
+        var before = Writes().Count;
+        await Tick(laptop, 1, seconds: 3600);
+        Assert.True(laptop.LightsPaused);
+        Assert.Equal([LightsOff], Writes()[before..]); // Written again, because the laptop may have switched them on.
+    }
+
+    [Fact]
+    public async Task Sleep_restores_nothing_when_nothing_was_set_since_the_start()
+    {
+        var laptop = Create(settings: s => s with { ReapplyOnStart = false, Mode = PowerMode.Office, Lighting = new() });
+        await laptop.StartAsync();
+        await Tick(laptop, 1, seconds: 3600);
+        Assert.Empty(Writes());
+    }
+
+    [Fact]
+    public async Task Changing_the_charger_during_sleep_applies_the_whole_rule()
+    {
+        var laptop = Create(settings: s => s with { Automation = true, Lighting = new(), OnBattery = new() { Mode = PowerMode.Office, RefreshRate = 60, LightsOff = true } });
+        await laptop.StartAsync();
+        _system.OnBattery = true;
+        await Tick(laptop, 1, seconds: 3600);
+        Assert.Equal((PowerMode.Office, 60, true), (laptop.AppliedMode, _system.GetDisplay().RefreshRate, laptop.LightsPaused));
+        Assert.Equal(LightsOff, Writes()[^1]);
+        _system.OnBattery = false;
+        await Tick(laptop, 1, seconds: 3600);
+        Assert.False(laptop.LightsPaused);
+        Assert.NotEqual(LightsOff, Writes()[^1]);
+    }
+
+    [Fact]
+    public async Task A_failed_check_does_not_undo_a_choice_when_it_recovers()
+    {
+        var laptop = Create(settings: s => s with { Automation = true, PluggedIn = new() { Mode = PowerMode.HighPerformance, RefreshRate = 60 } });
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Office);
+        await laptop.SetRefreshRateAsync(165);
+        _system.Firmware.BeforeSend = _ => throw new InvalidOperationException("busy");
+        await laptop.CheckAsync();
+        Assert.False(laptop.Support.Monitoring);
+        _system.Firmware.BeforeSend = null;
+        await Tick(laptop, 20);
+        Assert.True(laptop.Support.Monitoring);
+        Assert.Equal([High, Office], Writes());
+        Assert.Equal(165, _system.GetDisplay().RefreshRate);
+    }
+
+    [Fact]
+    public async Task Editing_a_rule_changes_only_what_was_edited()
+    {
+        PowerRule plugged = new() { Mode = PowerMode.HighPerformance, RefreshRate = 165 }, battery = new() { Mode = PowerMode.Office };
+        var laptop = Create(settings: s => s with { Automation = true, PluggedIn = plugged, OnBattery = battery });
+        await laptop.StartAsync();
+        await laptop.SetModeAsync(PowerMode.Gaming);
+        await laptop.SetAutomationAsync(true, plugged, battery with { RefreshRate = 60 }); // The rule that is not in use.
+        await laptop.SetAutomationAsync(true, plugged with { RefreshRate = 60 }, battery);
+        Assert.Equal([High, Gaming], Writes());
+        Assert.Equal(60, _system.GetDisplay().RefreshRate);
+    }
+
+    [Fact]
+    public async Task Another_Casper_computer_is_never_contacted()
+    {
+        var other = new SimulatedSystem { Identity = _system.Identity with { Model = "NIRVANA X500", Board = "X500" } };
+        var laptop = Create(other);
+        await laptop.StartAsync();
+        await Tick(laptop, 20, 10);
+        Assert.Empty(other.Firmware.Sent);
+    }
+
+    [Fact]
+    public async Task A_reading_from_before_a_new_brightness_is_not_a_key_press()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        await laptop.SetLightingAsync(new() { Level = LightLevel.High });
+        await laptop.ReadStatusAsync();
+        // A slow power mode keeps the new lighting waiting, while a reading still sees the old one.
+        using var hold = new ManualResetEventSlim();
+        using var busy = new ManualResetEventSlim();
+        _system.BeforeWindowsPowerMode = () => { busy.Set(); hold.Wait(TimeSpan.FromSeconds(5)); };
+        var mode = Task.Run(() => laptop.SetModeAsync(PowerMode.Gaming), TestContext.Current.CancellationToken);
+        busy.Wait(TestContext.Current.CancellationToken);
+        var lights = laptop.SetLightingAsync(new() { Level = LightLevel.Low });
+        await laptop.ReadStatusAsync();
+        await Tick(laptop);
+        Assert.Equal(LightLevel.Low, laptop.Settings.Lighting!.Level);
+        hold.Set();
+        await Task.WhenAll(mode, lights);
+        Assert.Equal(LightLevel.Low, laptop.Settings.Lighting!.Level);
+    }
+
+    [Fact]
+    public async Task Settings_that_could_not_be_saved_are_saved_the_next_time()
+    {
+        var laptop = Create();
+        await laptop.StartAsync();
+        var blocked = Directory.CreateDirectory(Path.Combine(_folder, "settings.json.new"));
+        laptop.Save(s => s with { Theme = AppTheme.Dark });
+        Assert.Single(_problems);
+        Assert.Equal(AppTheme.Dark, laptop.Settings.Theme);
+        blocked.Delete();
+        laptop.Save(s => s with { Theme = AppTheme.Dark });
+        Assert.Equal(AppTheme.Dark, new SettingsStore(Path.Combine(_folder, "settings.json")).Current.Theme);
+    }
+
+    [Fact]
     public async Task A_rate_the_screen_does_not_have_is_skipped()
     {
         var laptop = Create();
@@ -362,7 +488,8 @@ public sealed class ControllerTests : IDisposable
 
     [Theory]
     [InlineData(95, 0, 0, true)]
-    [InlineData(95, 0, 2400, false)]
+    [InlineData(95, 0, 2400, true)]
+    [InlineData(95, 2400, 0, false)] // The graphics chip is cool, so its fan may rest.
     [InlineData(60, 0, 0, false)]
     public async Task Fans_that_stand_still_in_the_heat_are_reported_once(byte cpu, int fan1, int fan2, bool warns)
     {

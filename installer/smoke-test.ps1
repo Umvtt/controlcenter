@@ -34,6 +34,10 @@ Get-Content "$out\report.txt"
 Assert ($code -eq 1) 'the check says this computer is not supported'
 Assert ((Get-Content "$out\report.txt" -Raw) -match 'is not a Casper Excalibur') 'and says why'
 
+# Attack: an ordinary program takes the names Hilt used to have before Hilt starts, and holds on to them.
+$names = @((New-Object System.Threading.Mutex $true, 'Local\Hilt.8b0c5f3e.Running'))
+$quit = New-Object System.Threading.EventWaitHandle $true, 'ManualReset', 'Local\Hilt.8b0c5f3e.Quit'
+
 foreach ($mode in 'real', 'demo') {
     $first = if ($mode -eq 'demo') { Start-Process $app '--demo' -PassThru } else { Start-Process $app -PassThru }
     Start-Sleep 12
@@ -59,8 +63,7 @@ foreach ($mode in 'real', 'demo') {
     Assert ((Run $app '') -eq 0) "$mode`: a second start hands over to the first"
     Assert (@(Get-Process Hilt).Count -eq 1) "$mode`: only one copy runs"
     Assert ((Run $app '--quit') -eq 0) "$mode`: it closes when asked"
-    Start-Sleep 1
-    Assert $first.HasExited "$mode`: and is gone"
+    Assert $first.HasExited "$mode`: and is gone by the time that answers"
 }
 
 $data = "$env:ProgramFiles\Hilt\Data"
@@ -71,11 +74,23 @@ Assert (-not $writers) "only administrators can change the files $($writers.Iden
 Get-Content "$data\hilt.log"
 Assert (-not (Select-String -Path "$data\hilt.log" -Pattern 'Crash|Interface error|Unexpected|Background error')) 'the log has no errors'
 
+# When the program cannot be replaced, the old one has to stay complete.
+$before = (Get-ChildItem "$env:ProgramFiles\Hilt" -File | Get-FileHash).Hash
+$lock = [System.IO.File]::Open($app, 'Open', 'Read', 'Read')
+Assert ((Run 'dist\Hilt-setup.exe' '/S') -eq 2) 'setup gives up when the file is in use'
+$lock.Close()
+Assert (-not (Compare-Object $before (Get-ChildItem "$env:ProgramFiles\Hilt" -File | Get-FileHash).Hash)) 'and changes nothing'
+
 # Installing over a running copy has to replace it.
 Start-Process $app '--tray'
 Start-Sleep 5
 Assert ((Run 'dist\Hilt-setup.exe' '/S') -eq 0) 'updating a running copy works'
 
-Assert ((Run "$env:ProgramFiles\Hilt\Uninstall.exe" '/S') -eq 0) 'the uninstaller starts'
+Assert (-not (Get-Process Hilt -ErrorAction Ignore)) 'and closes it first'
+
+$running = Start-Process $app '--tray' -PassThru
+Start-Sleep 5
+Assert ((Run "$env:ProgramFiles\Hilt\Uninstall.exe" '/S') -eq 0) 'the uninstaller starts while Hilt runs'
 for ($i = 0; $i -lt 30 -and (Test-Path "$env:ProgramFiles\Hilt"); $i++) { Start-Sleep 1 }
 Assert (-not (Test-Path "$env:ProgramFiles\Hilt")) 'nothing is left in Program Files'
+Assert $running.HasExited 'and Hilt was closed'

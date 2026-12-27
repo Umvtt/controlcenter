@@ -8,7 +8,9 @@ public sealed class SettingsViewModel : Observable
     private readonly LaptopController _laptop;
     private readonly ISystem _system;
     private readonly Action<string> _problem;
+    private readonly SemaphoreSlim _startGate = new(1, 1);
     private bool? _startWithWindows;
+    private bool? _wantedStart;
 
     public SettingsViewModel(LaptopController laptop, ISystem system, Log log, Action<string> problem, Action<AppTheme> applyTheme)
     {
@@ -35,7 +37,13 @@ public sealed class SettingsViewModel : Observable
     public bool StartWithWindows
     {
         get => _startWithWindows == true;
-        set { if (value != _startWithWindows) _ = SetStartAsync(value); }
+        set
+        {
+            if (value == _startWithWindows) return;
+            // Shown at once, so that a second click right after the first one counts too.
+            _startWithWindows = _wantedStart = value;
+            _ = SetStartAsync();
+        }
     }
 
     public bool KeepInTray
@@ -58,9 +66,17 @@ public sealed class SettingsViewModel : Observable
 
     public async Task LoadAsync()
     {
+        await _startGate.WaitAsync();
+        try { await ReadStartAsync(); }
+        finally { _startGate.Release(); }
+    }
+
+    private async Task ReadStartAsync()
+    {
         try
         {
             var (enabled, reason) = await Task.Run(() => (_system.GetStartWithWindows(out var why), why));
+            if (_wantedStart is not null) return; // Clicked again meanwhile.
             _startWithWindows = enabled;
             StartDetail = reason ?? "Opens quietly in the tray after you sign in.";
         }
@@ -72,10 +88,17 @@ public sealed class SettingsViewModel : Observable
         RaiseAll();
     }
 
-    private async Task SetStartAsync(bool enabled)
+    private async Task SetStartAsync()
     {
-        try { await Task.Run(() => _system.SetStartWithWindows(enabled)); }
-        catch (Exception e) when (e is not OutOfMemoryException) { _problem(e.Message); }
-        await LoadAsync();
+        await _startGate.WaitAsync();
+        try
+        {
+            if (_wantedStart is not { } enabled) return; // The change before this one already did it.
+            _wantedStart = null;
+            try { await Task.Run(() => _system.SetStartWithWindows(enabled)); }
+            catch (Exception e) when (e is not OutOfMemoryException) { _problem(e.Message); }
+            await ReadStartAsync();
+        }
+        finally { _startGate.Release(); }
     }
 }

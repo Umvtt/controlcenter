@@ -12,7 +12,7 @@
           <ToggleSwitch Grid.Column="1" IsChecked="{Binding KeepInTray}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Keep running when the window is closed" />
         </Grid>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
-          <StackPanel Spacing="1" VerticalAlignment="Center"><TextBlock Text="Restore my choices on start" FontWeight="Medium"/><TextBlock Classes="soft" FontSize="13" Text="Sets the last power mode and keyboard lights again when Hilt opens."/></StackPanel>
+          <StackPanel Spacing="1" VerticalAlignment="Center"><TextBlock Text="Restore my choices on start" FontWeight="Medium"/><TextBlock Classes="soft" FontSize="13" Text="Sets the last power mode and keyboard lights again when Hilt opens. Automation rules always apply."/></StackPanel>
           <ToggleSwitch Grid.Column="1" IsChecked="{Binding ReapplyOnStart}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Restore my choices on start" />
         </Grid>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">

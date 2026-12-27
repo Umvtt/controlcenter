@@ -18,9 +18,9 @@ public static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Write($"Crash: {e.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, e) => log.Write($"Background error: {e.Exception}");
 
-        using var instance = new SingleInstance();
+        using var instance = new SingleInstance(NamePrefix(log));
         if (args.Contains("--quit"))
-            return instance.AskToQuit() ? 0 : 1;
+            return instance.AskToQuit() && (!OperatingSystem.IsWindows() || WindowsSystem.WaitForOtherCopies(TimeSpan.FromSeconds(10))) ? 0 : 1;
 
         var store = new SettingsStore(Path.Combine(folder, "settings.json"));
         var system = demo ? new SimulatedSystem() : CreateWindowsSystem();
@@ -48,6 +48,19 @@ public static class Program
         var code = BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
         log.Write("Hilt closed.");
         return code;
+    }
+
+    private static string NamePrefix(Log log)
+    {
+        const string ordinary = @"Local\Hilt.8b0c5f3e.";
+        if (!OperatingSystem.IsWindows()) return ordinary;
+        try { return AdministratorNames.Enter(); }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            // Running with less protected names is better than not running.
+            log.Write($"Could not open the protected names: {e.Message}");
+            return ordinary;
+        }
     }
 
     private static ISystem CreateWindowsSystem() =>

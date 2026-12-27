@@ -188,6 +188,39 @@ public class FirmwareChannelTests
         Assert.Fail("Did not recover.");
     }
 
+    /// <summary>Calls that end in the same instant as their time limit must not leave the channel closed for good.</summary>
+    [Fact]
+    public async Task Answers_that_arrive_exactly_at_the_time_limit_never_lock_the_channel()
+    {
+        void Work(FirmwareCommand _) => Thread.SpinWait(Random.Shared.Next(200, 60_000));
+        await Parallel.ForEachAsync(Enumerable.Range(0, 8), TestContext.Current.CancellationToken, async (_, stop) =>
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                using var channel = new FirmwareChannel(new SimulatedFirmware { BeforeSend = Work }, Fast with { Timeout = TimeSpan.FromMilliseconds(1) });
+                for (var n = 0; n < 25; n++)
+                    await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ => { try { await channel.ReadStatusAsync(); } catch (FirmwareException) { } }));
+                // Nothing is running any more, so within moments the channel has to accept requests again.
+                for (var wait = 0; ; wait++)
+                {
+                    try { await channel.ReadStatusAsync(); break; }
+                    catch (FirmwareException e) when (e.Message != "The firmware is not responding.") { break; }
+                    catch (FirmwareException) { Assert.True(wait < 100, "Locked for good."); }
+                    await Task.Delay(20, stop);
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public async Task A_command_that_timed_out_is_not_sent_again_on_top()
+    {
+        var firmware = new SimulatedFirmware { BeforeSend = _ => throw new TimeoutException("too slow") };
+        using var channel = new FirmwareChannel(firmware, Fast);
+        await Assert.ThrowsAsync<FirmwareException>(() => channel.SendAsync(FirmwareCommand.SetPowerMode(PowerMode.Office)));
+        Assert.Equal(1, firmware.Resets);
+    }
+
     [Fact]
     public async Task Requests_from_many_threads_never_mix()
     {

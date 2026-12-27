@@ -38,10 +38,10 @@ The laptop's BIOS offers a Windows interface (`RW_GMWMI`) that takes 32-byte com
 | Set the power mode | `00 FB 00 03` + mode |
 | Set the keyboard lights | `00 FB 00 01` + zone, color |
 
-- On a computer that is not an Excalibur, it sends nothing at all.
+- On a computer that is not an Excalibur, not even another Casper, it sends nothing at all.
 - If anything about the laptop is not as expected, the controls stay locked until you unlock them.
 - The first start changes nothing until you choose something.
-- While its window is open, it warns you if the processor is hot and both fans stand still.
+- While its window is open, it warns you if the processor or graphics chip is hot and its fan stands still.
 - While the window is closed, it does not ask the hardware for readings, and the NVIDIA chip can sleep.
 
 One side effect to know about: reading the sensors also raises the firmware's "software may set the fans" flag, exactly as Casper's own app and the Linux drivers do. That changes nothing by itself. If another tool has set a fixed fan speed, that speed can then stay in force, so shut the laptop down completely after using such a tool.
@@ -53,9 +53,10 @@ An administrator program is a target: an ordinary program that can influence it 
 - is compiled to native code. The normal .NET runtime loads extra code named in the user's environment variables, before the program itself starts;
 - keeps its settings and log in Program Files, not in the user's profile, where any program can swap a file for a link;
 - loads libraries only from its own folder and System32;
-- starts with Windows only when it is installed in Program Files, through a task that only administrators can change.
+- starts with Windows only when it is installed in Program Files, through a task that only administrators can change;
+- keeps the signals that open and close it in a place that only administrator programs can enter, so an ordinary program cannot close it or keep it from starting.
 
-The build server tries these attacks on the finished setup file every time ([`smoke-test.ps1`](installer/smoke-test.ps1)). What remains: the files are not signed, and a program that already runs on your account can still stop Hilt from starting.
+The build server tries these attacks on the finished setup file every time ([`smoke-test.ps1`](installer/smoke-test.ps1)). What remains: the files are not signed. A copy that is not installed, such as one you built yourself, keeps its settings in your profile and does not have this protection for them.
 
 ## What it does not do
 
@@ -65,13 +66,13 @@ The build server tries these attacks on the finished setup file every time ([`sm
 
 ## Build it yourself
 
-On Windows, you need the [.NET 10 SDK](https://dotnet.microsoft.com/download), the C++ build tools of Visual Studio, and [NSIS](https://nsis.sourceforge.io) for the setup file.
+On Windows, you need the [.NET 10 SDK](https://dotnet.microsoft.com/download), the C++ build tools of Visual Studio, and [NSIS](https://nsis.sourceforge.io) for the setup file. Set `AVALONIA_TELEMETRY_OPTOUT=1` and `DOTNET_CLI_TELEMETRY_OPTOUT=1` first if you do not want the build tools to send usage data to their makers. Hilt itself never does.
 
 ```bash
 dotnet run --project tests/Hilt.Tests
 dotnet restore src/Hilt.App
 dotnet publish src/Hilt.App -c Release -r win-x64 --no-restore -o dist/app
-makensis -DVERSION=1.0.1 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
+makensis -DVERSION=1.0.2 -DSOURCE="$PWD/dist/app" -DOUTPUT="$PWD/dist/Hilt-setup.exe" installer/hilt.nsi
 ```
 
 `dotnet run --project src/Hilt.App -- --demo` opens the app with a simulated laptop. It also works on Linux.

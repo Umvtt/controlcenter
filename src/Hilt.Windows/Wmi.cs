@@ -5,17 +5,21 @@ namespace Hilt.Windows;
 /// <summary>
 /// The few WMI calls Hilt needs, made directly through COM. The usual library (System.Management) cannot be compiled
 /// to native code, and Hilt has to be: see the comment in Hilt.App.csproj.
-/// Every call has a time limit, so a hanging provider cannot hang the caller.
+/// Questions give up after 3 seconds and changes after 8. Only connecting can take longer if WMI itself hangs: Windows
+/// gives up on that after two minutes.
 /// </summary>
 internal sealed unsafe class WmiConnection : IDisposable
 {
-    private const int Timeout = 3000;
+    // Changes get longer, because they are not sent a second time: a late one could still arrive after that.
+    private const int Timeout = 3000, UpdateTimeout = 8000;
+    [ThreadStatic] private static bool _threadIsReady;
     private nint _services;
 
     public WmiConnection(string path)
     {
-        // Harmless when the thread is already set up, in either mode.
-        _ = CoInitializeEx(0, 0);
+        // Once for each thread, and harmless when it is already set up, in either mode.
+        if (!_threadIsReady) _ = CoInitializeEx(0, 0);
+        _threadIsReady = true;
         Guid type = new("4590f811-1d3a-11d0-891f-00aa004b2e24"), contract = new("dc12a687-737f-11cf-884d-00aa004b2e24");
         Check(CoCreateInstance(in type, 0, 1, in contract, out var locator));
         var name = Marshal.StringToBSTR(path);
@@ -68,9 +72,9 @@ internal sealed unsafe class WmiConnection : IDisposable
         {
             Trust(call);
             int status;
-            var result = ((delegate* unmanaged<nint, int, int*, int>)Method(call, 6))(call, Timeout, &status);
-            if (result == TimedOut) throw new TimeoutException("Windows did not answer in time.");
+            var result = ((delegate* unmanaged<nint, int, int*, int>)Method(call, 6))(call, UpdateTimeout, &status);
             Check(result);
+            if (result != 0) throw new TimeoutException("Windows did not answer in time.");
             Check(status);
         }
         finally { Marshal.Release(call); }

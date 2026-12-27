@@ -1,4 +1,4 @@
-; Builds the Hilt setup file. Run with: makensis -DVERSION=1.0.1 -DSOURCE=<publish folder> -DOUTPUT=<file> hilt.nsi
+; Builds the Hilt setup file. Run with: makensis -DVERSION=1.0.2 -DSOURCE=<publish folder> -DOUTPUT=<file> hilt.nsi
 Unicode true
 SetCompressor /SOLID lzma
 !include "MUI2.nsh"
@@ -40,21 +40,56 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+Function un.onInit
+  ; The uninstaller deletes files, so it does not take another folder from the command line either.
+  StrCpy $INSTDIR "$PROGRAMFILES64\Hilt"
+FunctionEnd
+
+!macro Fail MESSAGE
+  MessageBox MB_ICONSTOP "${MESSAGE}" /SD IDOK
+  SetErrorLevel 2
+  Abort "${MESSAGE}"
+!macroend
+
+; Closes Hilt, and goes on only when its file is free. Windows keeps the file of a running program locked, so this
+; also works when an older or damaged Hilt gives a wrong answer.
+!macro CloseHilt
+  ${If} ${FileExists} "$INSTDIR\Hilt.exe"
+    ExecWait '"$INSTDIR\Hilt.exe" --quit'
+    StrCpy $1 0
+    ${Do}
+      ClearErrors
+      FileOpen $2 "$INSTDIR\Hilt.exe" a
+      ${IfNot} ${Errors}
+        FileClose $2
+        ${ExitDo}
+      ${EndIf}
+      IntOp $1 $1 + 1
+      ${If} $1 > 40
+        !insertmacro Fail "Hilt is still running. Quit it from the tray and try again."
+      ${EndIf}
+      Sleep 250
+    ${Loop}
+  ${EndIf}
+!macroend
+
 Section
   SetRegView 64
   SetShellVarContext all
-  ${If} ${FileExists} "$INSTDIR\Hilt.exe"
-    ExecWait '"$INSTDIR\Hilt.exe" --quit' $0
-    ${If} $0 <> 0
-      MessageBox MB_ICONSTOP "Hilt is still running. Quit it from the tray and run this setup again." /SD IDOK
-      SetErrorLevel 2
-      Abort "Hilt is still running."
-    ${EndIf}
-  ${EndIf}
+  !insertmacro CloseHilt
   SetOutPath "$INSTDIR"
-  Delete "$INSTDIR\*.dll"
+  ; The program goes first: if it cannot be replaced, the old one is still complete.
+  ClearErrors
   File "${SOURCE}\*.exe"
+  ${If} ${Errors}
+    !insertmacro Fail "Hilt.exe could not be replaced. Restart the laptop and run this setup again."
+  ${EndIf}
+  Delete "$INSTDIR\*.dll"
   File "${SOURCE}\*.dll"
+  File "/oname=Font license.txt" "..\src\Hilt.App\Assets\Fonts\OFL.txt"
+  ${If} ${Errors}
+    !insertmacro Fail "Some files could not be replaced. Restart the laptop and run this setup again."
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Hilt.lnk" "$INSTDIR\Hilt.exe"
   WriteRegStr HKLM "${UNINSTALL}" "DisplayName" "Hilt"
@@ -69,12 +104,14 @@ SectionEnd
 Section "Uninstall"
   SetRegView 64
   SetShellVarContext all
-  ExecWait '"$INSTDIR\Hilt.exe" --quit'
+  !insertmacro CloseHilt
   ; Fails harmlessly when "Start with Windows" was never switched on.
   nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /f /tn Hilt'
   Delete "$SMPROGRAMS\Hilt.lnk"
   Delete "$INSTDIR\*.exe"
   Delete "$INSTDIR\*.dll"
+  Delete "$INSTDIR\Font license.txt"
+  Delete "$INSTDIR\startup-task.xml"
   RMDir /r "$INSTDIR\Data"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNINSTALL}"
