@@ -15,7 +15,8 @@ public static class AdministratorNames
     private const int AlreadyExists = 183;
 
     /// <summary>Returns the start of names in there. It stays open until the program ends.</summary>
-    public static string Enter(string name = Name)
+    /// <param name="alias">What this program calls the place. Windows takes each alias only once per program.</param>
+    public static string Enter(string name = Name, string alias = Name)
     {
         var boundary = CreateBoundaryDescriptorW(name, 0);
         if (boundary == 0) throw new Win32Exception();
@@ -31,10 +32,10 @@ public static class AdministratorNames
             var attributes = new SecurityAttributes { Length = Marshal.SizeOf<SecurityAttributes>(), Descriptor = rights };
             for (var attempt = 1; ; attempt++)
             {
-                if (CreatePrivateNamespaceW(ref attributes, boundary, name) != 0) return name + @"\";
+                if (CreatePrivateNamespaceW(ref attributes, boundary, alias) != 0) return alias + @"\";
                 var error = Marshal.GetLastPInvokeError();
                 if (error != AlreadyExists) throw new Win32Exception(error);
-                if (OpenPrivateNamespaceW(boundary, name) != 0) return name + @"\";
+                if (OpenPrivateNamespaceW(boundary, alias) != 0) return alias + @"\";
                 // The other copy closed between the two calls. Then creating it works.
                 if (attempt == 5) throw new Win32Exception();
             }

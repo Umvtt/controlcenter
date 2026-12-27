@@ -98,13 +98,16 @@ public class WindowsTests
             Assert.True(CreateRestrictedToken(user.AccessToken, 0, 1, ref disable, 0, 0, 0, 0, out var ordinary));
             using (ordinary)
             {
-                void Refused() => WindowsIdentity.RunImpersonated(ordinary, () => Assert.Throws<Win32Exception>(() => AdministratorNames.Enter(place)));
-                Refused(); // Not before Hilt starts,
-                var prefix = AdministratorNames.Enter(place);
+                const int accessDenied = 5;
+                void Refused(string alias) => WindowsIdentity.RunImpersonated(ordinary, () =>
+                    Assert.Equal(accessDenied, Assert.Throws<Win32Exception>(() => AdministratorNames.Enter(place, alias)).NativeErrorCode));
+                Refused("one"); // Not before Hilt starts,
+                var prefix = AdministratorNames.Enter(place, "two");
                 using var mutex = new Mutex(false, prefix + "Running", out var created);
                 Assert.True(created);
-                Assert.Equal(prefix, AdministratorNames.Enter(place)); // where a second copy gets in,
-                Refused(); // nor while it runs.
+                using var second = new Mutex(false, AdministratorNames.Enter(place, "three") + "Running", out created);
+                Assert.False(created); // where a second copy gets in,
+                Refused("four"); // nor while it runs.
             }
         }
         finally { pinned.Free(); }
