@@ -52,7 +52,8 @@ Remove-Item $profileFolder -Recurse
 # Attack: NVIDIA's library writes a log to a file named in a variable, and Hilt loads it as administrator. The build
 # server has no NVIDIA driver, so this one stands in. It asks for the variable in each way a library can, and notes that
 # it was really used. The variables of Windows itself are changed too, as any program can do for its user.
-$fake = "$env:ProgramFiles\Hilt\nvml.dll"
+$fake = "$env:SystemRoot\System32\nvml.dll" # The only place where Hilt looks for it.
+Assert (-not (Test-Path $fake)) 'there is no real NVIDIA library here'
 Set-Content "$evil\n.c" @"
 #include <windows.h>
 #include <stdio.h>
@@ -80,12 +81,13 @@ Remove-Item "$data\used.txt"
 $first = Start-Process $app -PassThru
 for ($i = 0; $i -lt 20 -and -not (Test-Path "$data\used.txt"); $i++) { Start-Sleep 1 }
 Start-Sleep 1
+Assert (-not $first.HasExited -and $first.MainWindowHandle -ne 0) 'Hilt runs with changed variables'
 Assert (Test-Path "$data\used.txt") 'attack: Hilt loaded the library'
 Assert ((Get-Content "$evil\victim.txt") -eq 'untouched') 'attack: but the file is untouched'
 Assert ((Get-Content "$data\used.txt") -eq $env:SystemRoot) 'attack: and Hilt uses the real folder of Windows'
 Assert ((Run $app '--quit') -eq 0) 'and it closes when asked'
 Remove-Item env:__NVML_DBG_FILE; $env:windir = $env:SystemRoot
-# This script has the library open itself and cannot delete it. The uninstaller has to manage without that.
+# This script has the library open itself and cannot delete it, but it can move it away.
 Move-Item $fake "$evil\nvml.dll"
 
 # Attack: an ordinary program takes the names Hilt used to have before Hilt starts, and holds on to them.
